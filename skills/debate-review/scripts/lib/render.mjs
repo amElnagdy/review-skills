@@ -2,6 +2,7 @@
 // Severity on the PR is shown as a P-level inside a forge alert (CAUTION / WARNING / NOTE), so the
 // reader sees a colour before a word. The JSON contract stays blocking / non-blocking; the level is
 // computed here.
+import { reviewerLabel } from './dispatch.mjs';
 
 /** P0: blocking on the security axis. P1: any other blocking. P2: non-blocking. */
 export function levelOf(finding) {
@@ -39,7 +40,7 @@ export function renderBody({ who, finalDoc, posted, unanchored }) {
   let body = `<!-- debate-review head=${finalDoc.head} main=${who.main.implementer} debate=${who.debate.implementer} agreed=${agreed} contested=${contested} p0=${counts.P0} p1=${counts.P1} p2=${counts.P2} -->\n`;
   body += `| Level | Count |\n| --- | ---: |\n`;
   body += `| P0 | ${counts.P0} |\n| P1 | ${counts.P1} |\n| P2 | ${counts.P2} |\n| contested | ${contested} |\n\n`;
-  body += `**debate-review** on \`${finalDoc.head.slice(0, 7)}\`, main \`${who.main.implementer}\`, second \`${who.debate.implementer}\`.\n\n`;
+  body += `**debate-review** on \`${finalDoc.head.slice(0, 7)}\`, main \`${reviewerLabel(who.main)}\`, second \`${reviewerLabel(who.debate)}\`.\n\n`;
   body += `${finalDoc.summary || ''}\n`;
 
   if (unanchored.length > 0) {

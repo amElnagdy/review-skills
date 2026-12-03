@@ -29,7 +29,8 @@ function findScript(skill, script) {
 
 /**
  * Decide who plays a role. An explicit implementer wins; otherwise read the lane from the fleet config.
- * Returns { implementer, lane }. lane is null when the implementer was given explicitly.
+ * Returns { implementer, lane, model }. model is the lane's dial when it sets one, and is what tells
+ * two lanes on the same implementer apart. lane is null when the implementer was given explicitly.
  */
 export function resolveRole(role, { explicit, lane, cwd }) {
   if (explicit) return { implementer: explicit, lane: null };
@@ -39,7 +40,29 @@ export function resolveRole(role, { explicit, lane, cwd }) {
   if (!entry) {
     throw new Error(`lane "${lane}" is not configured. Run delegate-setup, or pass --${role} <implementer>`);
   }
-  return { implementer: entry.implementer, lane };
+  return { implementer: entry.implementer, lane, model: entry.model };
+}
+
+/** `opencode/big-pickle`, or `claude/sonnet` when the model is not already implementer-qualified. */
+export function reviewerLabel({ implementer, model } = {}) {
+  if (!model) return implementer;
+  return model.startsWith(`${implementer}/`) ? model : `${implementer}/${model}`;
+}
+
+/**
+ * True when both roles resolve to the same CLI and the same model. A model missing on either side
+ * leaves them indistinguishable, so it counts as the same reviewer.
+ */
+export function sameReviewer(a, b) {
+  if (!a?.implementer || !b?.implementer || a.implementer !== b.implementer) return false;
+  return !a.model || !b.model || reviewerLabel(a) === reviewerLabel(b);
+}
+
+/** The warning text, or null when the two roles are actually distinct reviewers. */
+export function sameReviewerWarning(a, b) {
+  if (!sameReviewer(a, b)) return null;
+  const label = a.model && b.model ? reviewerLabel(a) : a.implementer;
+  return `main and debate are both ${label}; the debate is worth more with two different reviewers`;
 }
 
 // ---------- read-only capability ----------
@@ -76,7 +99,7 @@ export function dispatch({ role, who, brief, cwd, outDir, timeout }) {
   const args = [relay, '--brief', briefPath, '--cd', cwd, '--read-only', '--out-dir', dir, '--timeout', timeout];
   if (who.lane) args.push('--lane', who.lane);
 
-  log(`${role}: ${who.implementer}${who.lane ? ` (lane ${who.lane})` : ''} …`);
+  log(`${role}: ${reviewerLabel(who)}${who.lane ? ` (lane ${who.lane})` : ''} …`);
   const started = Date.now();
   const proc = spawnSync('node', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit'] });
   const seconds = Math.round((Date.now() - started) / 1000);
