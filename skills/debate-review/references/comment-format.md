@@ -28,10 +28,15 @@ included, shows a plain quote, which still reads.
 | P2 | <c> |
 | contested | <m> |
 
-**debate-review** on `<sha7>`, main `<implementer>`, second `<implementer>`.
+**debate-review** on `<sha7>`, main `<implementer/model>`, second `<implementer/model>`.
 
 <final.summary>
 ```
+
+The body names the model when the lane sets one (`opencode/big-pickle`, `claude/sonnet`), so two lanes
+on the same implementer still read as two distinct reviewer labels. With no model dial on the lane, it
+shows the implementer alone. The HTML marker keeps `main=<implementer> debate=<implementer>`: the model
+is a lane detail, and changing marker fields would break older `babysit-pr` parsers.
 
 ## Inline comment
 

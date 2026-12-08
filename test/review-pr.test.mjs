@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseTarget, parseOrigin, cloneUrl, gitAuth, fetchPR, alreadyReviewed, fetchSpec, postReview } from '../skills/debate-review/scripts/lib/forge.mjs';
 import { diffLineMap, anchor } from '../skills/debate-review/scripts/lib/diff.mjs';
-import { extractJson, expectSchema, dispatch } from '../skills/debate-review/scripts/lib/dispatch.mjs';
+import { extractJson, expectSchema, dispatch, reviewerLabel, sameReviewer, sameReviewerWarning } from '../skills/debate-review/scripts/lib/dispatch.mjs';
 import { makeWorktree } from '../skills/debate-review/scripts/review-pr.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -471,6 +471,17 @@ test('render: levels, alerts, marker first, body counts', async () => {
   const body = renderBody({ who: { main: { implementer: 'claude' }, debate: { implementer: 'codex' } }, finalDoc: { head: 'abcdef1234', summary: 'Ship.' }, posted: [p0, p1, p2], unanchored: [] });
   assert.ok(body.startsWith('<!-- debate-review head=abcdef1234 main=claude debate=codex agreed=2 contested=1 p0=1 p1=1 p2=1 -->'));
   assert.ok(body.includes('| P0 | 1 |') && body.includes('| contested | 1 |') && body.includes('on `abcdef1`'));
+
+  // Two lanes on the same implementer are distinguishable by the model the lane sets.
+  const modeled = renderBody({
+    who: {
+      main: { implementer: 'opencode', model: 'opencode/big-pickle' },
+      debate: { implementer: 'opencode', model: 'opencode/deepseek-v4.1-flash-free' },
+    },
+    finalDoc: { head: 'abcdef1234', summary: 'Ship.' }, posted: [], unanchored: [],
+  });
+  assert.ok(modeled.includes('main `opencode/big-pickle`, second `opencode/deepseek-v4.1-flash-free`'));
+  assert.ok(modeled.startsWith('<!-- debate-review head=abcdef1234 main=opencode debate=opencode '));
 });
 
 test('review-pr --check: reports each reviewer and fails when one cannot start', () => {
@@ -488,6 +499,14 @@ ${body}`);
   relay('good', `fs.writeFileSync(out + '/result.json', JSON.stringify({ status: 'completed',
     finalMessage: '\`\`\`json\\n{"schema": "debate-review/check", "ok": true}\\n\`\`\`' }));`);
   relay('broken', `console.error('not logged in'); process.exit(1);`);
+  const setup = path.join(skills, 'delegate-setup', 'scripts');
+  fs.mkdirSync(setup, { recursive: true });
+  fs.writeFileSync(path.join(setup, 'config.mjs'), `
+console.log(JSON.stringify({ lanes: {
+  'review-main':    { implementer: 'good', model: 'provider/one' },
+  'review-debate':  { implementer: 'good', model: 'provider/two' },
+  'review-same':    { implementer: 'good', model: 'provider/one' },
+} }));`);
   const env = { ...process.env, DELEGATE_SKILLS_DIR: skills };
   const spawn = (args) => spawnSync('node', [script, '--check', ...args], { encoding: 'utf8', env });
   try {
@@ -495,6 +514,28 @@ ${body}`);
     assert.equal(ok.status, 0, ok.stderr);
     assert.match(ok.stdout, /^main {4}good .* ok in \d+s$/m);
     assert.match(ok.stdout, /warning: main and debate are both good/);
+
+    // Two lanes on the same implementer are not the same reviewer when their models differ.
+    const different = spawn(['--main-lane', 'review-main', '--debate-lane', 'review-debate']);
+    assert.equal(different.status, 0, different.stderr);
+    assert.match(different.stdout, /^main {4}good\/provider\/one \(lane review-main\)/m);
+    assert.match(different.stdout, /^debate +good\/provider\/two \(lane review-debate\)/m);
+    assert.doesNotMatch(different.stdout, /warning: main and debate are both/);
+
+    // Long labels widen the column so `ok in` stays aligned across both rows.
+    const rows = different.stdout.split('\n').filter(line => /^(main|debate)\b/.test(line));
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].indexOf('ok in'), rows[1].indexOf('ok in'));
+    assert.ok(rows.every(line => / {2,}ok in/.test(line)));
+
+    const same = spawn(['--main-lane', 'review-main', '--debate-lane', 'review-same']);
+    assert.equal(same.status, 0, same.stderr);
+    assert.match(same.stdout, /warning: main and debate are both good\/provider\/one/);
+
+    // Explicit implementer plus a modeled lane has no model on one side, so it still warns.
+    const asymmetric = spawn(['--main', 'good', '--debate-lane', 'review-debate']);
+    assert.equal(asymmetric.status, 0, asymmetric.stderr);
+    assert.match(asymmetric.stdout, /warning: main and debate are both good/);
 
     const failed = spawn(['--main', 'good', '--debate', 'broken']);
     assert.equal(failed.status, 1);
@@ -504,6 +545,104 @@ ${body}`);
   } finally {
     fs.rmSync(skills, { recursive: true, force: true });
   }
+});
+
+test('review-pr: --local names each lane model and persists it in run.json', () => {
+  const script = path.join(ROOT, 'skills/debate-review/scripts/review-pr.mjs');
+  const store = fs.mkdtempSync(path.join(os.tmpdir(), 'dr-model-identity-'));
+  const skills = path.join(store, 'skills');
+  const repo = path.join(store, 'repo');
+  const setup = path.join(skills, 'delegate-setup', 'scripts');
+  const relayDir = path.join(skills, 'opencode-delegate', 'scripts');
+  fs.mkdirSync(setup, { recursive: true });
+  fs.mkdirSync(relayDir, { recursive: true });
+  fs.mkdirSync(repo);
+
+  fs.writeFileSync(path.join(relayDir, 'relay.mjs'), [
+    "if (process.argv.includes('--help')) { console.log('--read-only'); process.exit(0); }",
+    "const fs = await import('node:fs');",
+    'const args = process.argv;',
+    "const brief = fs.readFileSync(args[args.indexOf('--brief') + 1], 'utf8');",
+    "const out = args[args.indexOf('--out-dir') + 1];",
+    "const doc = brief.includes('debate-review.debate.v1')",
+    "  ? { schema: 'debate-review.debate.v1', verdicts: [], new_findings: [] }",
+    "  : { schema: 'debate-review.findings.v1', verdict: 'approve', summary: 'Ship.', findings: [] };",
+    "fs.writeFileSync(out + '/result.json', JSON.stringify({ status: 'completed', finalMessage: JSON.stringify(doc) }));",
+  ].join('\n'));
+
+  const configure = (debateModel) => fs.writeFileSync(path.join(setup, 'config.mjs'), [
+    'console.log(JSON.stringify({ lanes: {',
+    "  'review-main':   { implementer: 'opencode', model: 'opencode/big-pickle' },",
+    `  'review-debate': { implementer: 'opencode', model: '${debateModel}' },`,
+    '} }));',
+  ].join('\n'));
+
+  const git = (...args) => spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
+  const run = (name) => spawnSync('node', [script, '--local', '--repo-dir', repo, '--out-dir', path.join(store, name)], {
+    encoding: 'utf8', env: { ...process.env, DELEGATE_SKILLS_DIR: skills },
+  });
+
+  try {
+    spawnSync('git', ['init', '-b', 'main', repo], { encoding: 'utf8' });
+    git('config', 'user.email', 'test@example.com');
+    git('config', 'user.name', 'Test');
+    git('config', 'commit.gpgsign', 'false');
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'one\n');
+    git('add', '-A');
+    git('commit', '-m', 'one');
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'two\n');
+
+    configure('opencode/deepseek-v4.1-flash-free');
+    const different = run('different');
+    assert.equal(different.status, 0, different.stderr);
+    assert.ok(different.stdout.includes('main `opencode/big-pickle`, second `opencode/deepseek-v4.1-flash-free`'));
+    const logged = JSON.parse(fs.readFileSync(path.join(store, 'different', 'run.json'), 'utf8'));
+    assert.deepEqual([logged.who.main.model, logged.who.debate.model],
+      ['opencode/big-pickle', 'opencode/deepseek-v4.1-flash-free']);
+
+    configure('opencode/big-pickle');
+    const same = run('same');
+    assert.equal(same.status, 0, same.stderr);
+    assert.ok(same.stdout.includes('main `opencode/big-pickle`, second `opencode/big-pickle`'));
+
+    // The same-reviewer warning is check-only; a real run must not emit it for either pair.
+    assert.doesNotMatch(different.stderr, /WARNING/);
+    assert.doesNotMatch(same.stderr, /WARNING/);
+  } finally {
+    fs.rmSync(store, { recursive: true, force: true });
+  }
+});
+
+test('reviewer identity: labels and duplicate detection handle missing and unprefixed models', () => {
+  assert.equal(reviewerLabel({ implementer: 'claude' }), 'claude');
+  assert.equal(reviewerLabel({ implementer: 'claude', model: 'claude/sonnet' }), 'claude/sonnet');
+  assert.equal(reviewerLabel({ implementer: 'claude', model: 'sonnet' }), 'claude/sonnet');
+  assert.equal(reviewerLabel({ implementer: 'opencode', model: 'anthropic/claude-sonnet' }),
+    'opencode/anthropic/claude-sonnet');
+  assert.equal(reviewerLabel({}), undefined);
+
+  const a = { implementer: 'opencode', model: 'opencode/big-pickle' };
+  const b = { implementer: 'opencode', model: 'opencode/deepseek' };
+  assert.equal(sameReviewer(null, a), false);
+  assert.equal(sameReviewer({}, {}), false);
+  assert.equal(sameReviewer(a, b), false);
+  assert.equal(sameReviewer(a, { ...a }), true);
+  assert.equal(
+    sameReviewer({ implementer: 'opencode', model: 'anthropic/sonnet' }, { implementer: 'claude', model: 'anthropic/sonnet' }),
+    false
+  );
+
+  // A missing model leaves the two roles indistinguishable, so it counts as the same reviewer.
+  assert.equal(sameReviewer({ implementer: 'opencode' }, a), true);
+  assert.equal(sameReviewer(a, { implementer: 'opencode' }), true);
+  assert.equal(sameReviewer({ implementer: 'opencode' }, { implementer: 'opencode' }), true);
+  assert.equal(sameReviewer({ implementer: 'opencode', model: 'big-pickle' }, a), true);
+
+  assert.equal(sameReviewerWarning(a, b), null);
+  assert.equal(sameReviewerWarning(a, { ...a }),
+    'main and debate are both opencode/big-pickle; the debate is worth more with two different reviewers');
+  assert.equal(sameReviewerWarning({ implementer: 'opencode' }, a),
+    'main and debate are both opencode; the debate is worth more with two different reviewers');
 });
 
 test('dispatch: a completed relay with readOnlyViolation is rejected', () => {

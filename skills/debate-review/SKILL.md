@@ -36,7 +36,9 @@ node "<skill-dir>/scripts/review-pr.mjs" <pr-url | number> [--dry-run]
 - The reviewers are two delegate-skills lanes, `review-main` and `review-debate`. If either is missing
   the script says so. Add them with `delegate-setup`. Pick two different implementers, since the debate
   is only worth something when the second model doesn't share the first one's blind spots (main
-  `claude` or `grok`, debate `codex` at high effort is a good pair). For a one-off, pass
+  `claude` or `grok`, debate `codex` at high effort is a good pair). A lane's model dial is reported
+  as part of the reviewer label (`implementer/model`), so two lanes on one implementer stay
+  distinguishable, but they are not a substitute for a second CLI. For a one-off, pass
   `--main <implementer>` or `--debate <implementer>`. Only implementers whose relay has `--read-only`
   are accepted. These two lanes belong to the reviewer. Don't point them at a lane you use for other
   work, such as a plan-debate lane.
@@ -45,7 +47,7 @@ node "<skill-dir>/scripts/review-pr.mjs" <pr-url | number> [--dry-run]
   it discovers none at all, so a repo whose requirements live in Jira, Confluence, or a plan doc gets
   the Spec axis silently skipped. Write the requirements to a file and pass it. Pairs with `--local`,
   where the reviewers otherwise have nothing to check the diff against.
-- `--check` starts each reviewer on a one-line read-only brief and prints `ok` or `FAIL` with the reason per role, exit `1` on any failure. Run it once on every machine after setting up the lanes, in a trusted repo, not an untrusted PR checkout; it catches a reviewer that is not installed, not signed in, out of quota, or refused by its sandbox before a PR waits on it. `--check` runs in the real cwd (or `--repo-dir`) and does not delete files; it warns if project agent config is present.
+- `--check` starts each reviewer on a one-line read-only brief and prints `ok` or `FAIL` with the reason per role, exit `1` on any failure. Run it once on every machine after setting up the lanes, in a trusted repo, not an untrusted PR checkout; it catches a reviewer that is not installed, not signed in, out of quota, or refused by its sandbox before a PR waits on it. `--check` runs in the real cwd (or `--repo-dir`) and does not delete files; it warns if project agent config is present or if both roles resolve to the same reviewer (same implementer, with the same model or with a model missing on either side).
 - After the diff is computed, project agent config is removed from the disposable checkout (`.claude`, `.codex`, `.cursor`, `.opencode`, `opencode.json`/`opencode.jsonc`, `.mcp.json`, and similar) so a PR cannot run hooks or MCP servers on the reviewer machine. Reviewers still see those paths in the commit diff. `--local` sanitizes the snapshot clone only, never the user's working tree.
 - Exit code `3` means this head sha already has a debate-review. Re-run with `--force` to post again.
 - A run takes minutes, since it is two or three implementer sessions back to back. Run it in the
