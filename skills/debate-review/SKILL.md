@@ -42,6 +42,9 @@ node "<skill-dir>/scripts/review-pr.mjs" <pr-url | number> [--dry-run]
   `--main <implementer>` or `--debate <implementer>`. Only implementers whose relay has `--read-only`
   are accepted. These two lanes belong to the reviewer. Don't point them at a lane you use for other
   work, such as a plan-debate lane.
+- Reviewer relays are capability-probed for an isolated mode. Codex reviewers use
+  `--ignore-user-config` so unrelated user/project MCP authentication cannot abort the review;
+  OpenCode reviewers use `--pure`. Older relays still run read-only with a warning.
 - `--spec <path|->` feeds the Spec axis when the spec is not a linked forge issue. The script only
   discovers specs from `#N` issue references in the PR title, body, and commits, and under `--local`
   it discovers none at all, so a repo whose requirements live in Jira, Confluence, or a plan doc gets

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseTarget, parseOrigin, cloneUrl, gitAuth, fetchPR, alreadyReviewed, fetchSpec, postReview } from '../skills/debate-review/scripts/lib/forge.mjs';
 import { diffLineMap, anchor } from '../skills/debate-review/scripts/lib/diff.mjs';
-import { extractJson, expectSchema, dispatch, reviewerLabel, sameReviewer, sameReviewerWarning } from '../skills/debate-review/scripts/lib/dispatch.mjs';
+import { extractJson, expectSchema, dispatch, reviewIsolationArgs, reviewerLabel, sameReviewer, sameReviewerWarning } from '../skills/debate-review/scripts/lib/dispatch.mjs';
 import { makeWorktree } from '../skills/debate-review/scripts/review-pr.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -240,6 +240,20 @@ test('extractJson + expectSchema', () => {
   assert.deepEqual(extractJson('prose {"schema":"x"} trailing'), { schema: 'x' });
   assert.throws(() => extractJson('nothing here'));
   assert.throws(() => expectSchema({ schema: 'wrong' }, 'debate-review.findings.v1', 'main'));
+});
+
+test('review isolation prefers user-config isolation and falls back to pure mode', () => {
+  assert.deepEqual(reviewIsolationArgs('flags: --read-only --ignore-user-config --pure'), ['--ignore-user-config']);
+  assert.deepEqual(reviewIsolationArgs('flags: --read-only --pure'), ['--pure']);
+  assert.deepEqual(reviewIsolationArgs('flags: --read-only'), []);
+});
+
+test('review prompts require Windows-portable shell commands', () => {
+  for (const name of ['review-main.md', 'review-debate.md']) {
+    const prompt = fs.readFileSync(path.join(ROOT, 'skills/debate-review/assets/prompts', name), 'utf8');
+    assert.match(prompt, /PowerShell-native/);
+    assert.match(prompt, /Do not invoke Unix-only commands/);
+  }
 });
 
 test('review-pr: usage errors exit 2', () => {
@@ -559,7 +573,7 @@ test('review-pr: --local names each lane model and persists it in run.json', () 
   fs.mkdirSync(repo);
 
   fs.writeFileSync(path.join(relayDir, 'relay.mjs'), [
-    "if (process.argv.includes('--help')) { console.log('--read-only'); process.exit(0); }",
+    "if (process.argv.includes('--help')) { console.log('--read-only --ignore-user-config'); process.exit(0); }",
     "const fs = await import('node:fs');",
     'const args = process.argv;',
     "const brief = fs.readFileSync(args[args.indexOf('--brief') + 1], 'utf8');",
