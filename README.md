@@ -58,7 +58,9 @@ flowchart LR
   ```
 
   Pick two different implementers. The debate is only worth something when the second model does not
-  share the first one's blind spots. Keep these lanes for the reviewer; if you already use a `debate`
+  share the first one's blind spots. A lane's model dial is reported as part of the reviewer label
+  (`implementer/model`), so two lanes on one implementer stay distinguishable, but they are not a
+  substitute for a second CLI. Keep these lanes for the reviewer; if you already use a `debate`
   lane for plan debates, leave it alone. Only implementers whose relay supports `--read-only` are
   accepted, so the reviewers cannot touch your tree.
 
@@ -69,7 +71,8 @@ flowchart LR
   never modifies your working tree; `--check` also leaves the real tree alone and warns if those
   paths are present.
 
-  Then confirm both reviewers start on this machine, in about half a minute:
+  Then confirm both reviewers start on this machine, in about half a minute. It warns when both roles
+  resolve to the same reviewer: same implementer, and either the same model or no model dial:
 
   ```bash
   node <skill-dir>/scripts/review-pr.mjs --check
@@ -86,7 +89,8 @@ the colour reads before the words:
 | P1 | blocking, anything else | `[!WARNING]` |
 | P2 | non-blocking | `[!NOTE]` |
 
-The review body carries a level count table, who reviewed, and a short summary. Each comment and the
+The review body carries a level count table, the reviewer label (`implementer`, or
+`implementer/model` when the lane sets a model dial), and a short summary. Each comment and the
 body start with an HTML marker (`<!-- debate-review ... -->`) that `babysit-pr` uses to recognise the
 threads, since they are posted from your account rather than a bot's. One review per head sha: a
 re-run on the same push exits with code 3 instead of posting again. Templates and the marker format

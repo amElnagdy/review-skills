@@ -21,7 +21,7 @@ import { snapshotWorkingTree } from './lib/local.mjs';
 import { presentAgentConfig, sanitizeAgentConfig } from './lib/agent-config.mjs';
 import { parseTarget, parseOrigin, projectPath, cloneUrl, gitAuth, fetchPR, alreadyReviewed, fetchSpec, postReview } from './lib/forge.mjs';
 import { diffLineMap, anchor } from './lib/diff.mjs';
-import { resolveRole, dispatch, extractJson, expectSchema } from './lib/dispatch.mjs';
+import { resolveRole, reviewerLabel, sameReviewerWarning, dispatch, extractJson, expectSchema } from './lib/dispatch.mjs';
 import { validateFindings, validateDebate, validateFinal } from './lib/validate.mjs';
 import { renderInline, renderBody } from './lib/render.mjs';
 
@@ -307,14 +307,18 @@ function check(opts) {
     }
   });
 
-  for (const { role, who, ok, detail } of results) {
-    const name = who ? `${who.implementer}${who.lane ? ` (lane ${who.lane})` : ''}` : `lane ${lanes[role]}`;
-    process.stdout.write(`${role.padEnd(7)} ${name.padEnd(34)} ${ok ? `ok in ${detail}` : `FAIL: ${detail}`}\n`);
+  const rows = results.map(({ role, who, ok, detail }) => ({
+    role,
+    name: who ? `${reviewerLabel(who)}${who.lane ? ` (lane ${who.lane})` : ''}` : `lane ${lanes[role]}`,
+    ok,
+    detail,
+  }));
+  const width = Math.max(34, ...rows.map(row => row.name.length + 2));
+  for (const { role, name, ok, detail } of rows) {
+    process.stdout.write(`${role.padEnd(7)} ${name.padEnd(width)} ${ok ? `ok in ${detail}` : `FAIL: ${detail}`}\n`);
   }
-  const [main, debate] = results.map(r => r.who && r.who.implementer);
-  if (main && main === debate) {
-    process.stdout.write(`warning: main and debate are both ${main}; the debate is worth more with two different implementers\n`);
-  }
+  const warning = sameReviewerWarning(results[0].who, results[1].who);
+  if (warning) process.stdout.write(`warning: ${warning}\n`);
   process.stdout.write(`artifacts in ${outDir}\n`);
   process.exit(results.every(r => r.ok) ? 0 : 1);
 }
