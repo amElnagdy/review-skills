@@ -697,6 +697,37 @@ fs.writeFileSync(outDir + '/result.json', JSON.stringify({
   }
 });
 
+test('dispatch: a failed relay reports its error and a usage limit', () => {
+  const skills = fs.mkdtempSync(path.join(os.tmpdir(), 'dr-limit-skills-'));
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'dr-limit-out-'));
+  const dir = path.join(skills, 'probe-delegate', 'scripts');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'relay.mjs'), `
+if (process.argv.includes('--help')) { console.log('--read-only'); process.exit(0); }
+const fs = await import('node:fs');
+const outDir = process.argv[process.argv.indexOf('--out-dir') + 1];
+fs.mkdirSync(outDir, { recursive: true });
+fs.writeFileSync(outDir + '/result.json', JSON.stringify({
+  status: 'failed',
+  error: 'codex reported: You have hit your usage limit.',
+  limitReached: true,
+}));
+process.exit(1);
+`);
+  const saved = process.env.DELEGATE_SKILLS_DIR;
+  process.env.DELEGATE_SKILLS_DIR = skills;
+  try {
+    assert.throws(
+      () => dispatch({ role: 'main', who: { implementer: 'probe' }, brief: 'x', cwd: process.cwd(), outDir: out, timeout: '1m' }),
+      /status "failed": codex reported: You have hit your usage limit\. \(provider usage or rate limit; not a review verdict\)/,
+    );
+  } finally {
+    saved === undefined ? delete process.env.DELEGATE_SKILLS_DIR : (process.env.DELEGATE_SKILLS_DIR = saved);
+    fs.rmSync(skills, { recursive: true, force: true });
+    fs.rmSync(out, { recursive: true, force: true });
+  }
+});
+
 test('gitlab: context comments send old_line; a retry does not duplicate discussions', () => {
   const store = fs.mkdtempSync(path.join(os.tmpdir(), 'dr-glab-store-'));
   const log = path.join(store, 'posted.ndjson');
