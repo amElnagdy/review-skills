@@ -122,7 +122,11 @@ export function dispatch({ role, who, brief, cwd, outDir, timeout }) {
   }
   const result = JSON.parse(fs.readFileSync(resultPath, 'utf8'));
   if (result.status !== 'completed') {
-    throw new Error(`${role}: relay finished with status "${result.status}" (see ${dir})`);
+    // Relays record why a run failed in result.error; a usage or rate limit also sets
+    // limitReached. Without them a quota refusal reads as an unexplained failure.
+    const reason = result.error ? `: ${result.error}` : '';
+    const limit = result.limitReached ? ' (provider usage or rate limit; not a review verdict)' : '';
+    throw new Error(`${role}: relay finished with status "${result.status}"${reason}${limit} (see ${dir})`);
   }
   if (result.readOnlyViolation === true) {
     throw new Error(`${role}: relay reported a read-only violation (see ${dir})`);
