@@ -44,7 +44,8 @@ through. Zero new findings is the expected outcome on most PRs. Do not pad.
 - Do not invent files, lines, or runtime behaviour. If a conclusion rests on an inference, say so and
   keep the confidence honest.
 - Material only. No style, naming, or cleanup.
-- New finding ids are `D1`, `D2`, and so on. Same shape as the findings under review.
+- New finding ids are `D1`, `D2`, and so on. Use the `new_findings` fields from the schema below,
+  even when there are no findings under review.
 
 ## Before you emit
 Check each verdict and each new finding. Is it adversarial rather than stylistic? Tied to a location

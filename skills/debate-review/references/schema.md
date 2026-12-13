@@ -49,10 +49,25 @@ reorder them or add a `##` heading above section 3.
   "verdicts": [
     { "id": "F1", "verdict": "confirm | refute | downgrade", "reason": "one sentence", "evidence": "file:line or quoted code" }
   ],
-  "new_findings": [ /* same shape as findings[], ids D1, D2, ... */ ]
+  "new_findings": [
+    {
+      "id": "D1",
+      "file": "src/bar.py",
+      "line_start": 17,
+      "line_end": 19,
+      "severity": "blocking",
+      "axis": "correctness | security | spec | standards | tests | docs",
+      "claim": "what is wrong, one sentence",
+      "evidence": "the trigger, the code path, the quoted line",
+      "recommendation": "concrete change",
+      "confidence": 0.0
+    }
+  ]
 }
 ```
 
+- `new_findings` entries use the same fields as section 1 findings, with ids `D1`, `D2`, and so on.
+  `line_start` and `line_end` follow the same new-side rule.
 - Every `F*` id gets exactly one verdict. A missing id counts as `confirm` with reason "no objection".
 - `downgrade` means the defect is real but severity or confidence was overstated.
 - `refute` must carry evidence. A bare "I disagree" is recorded but weighted as `downgrade`.
@@ -72,7 +87,7 @@ reorder them or add a `##` heading above section 3.
       "id": "F1",
       "status": "agreed | contested | withdrawn",
       "severity": "blocking | non-blocking",
-      "file": "...", "line_start": 0, "line_end": 0,
+      "file": "src/foo.py", "line_start": 42, "line_end": 48,
       "claim": "...", "evidence": "...", "recommendation": "...",
       "debate_note": "one line: what the challenge said and why the finding was kept, dropped, or changed"
     }
@@ -80,6 +95,7 @@ reorder them or add a `##` heading above section 3.
 }
 ```
 
+- Carry `file`, `line_start`, and `line_end` over unchanged from the finding being decided.
 - `agreed`: both models stand behind it. Posted.
 - `contested`: the debate reviewer refuted it and the main reviewer holds, with evidence. Posted with a
   `contested` tag, or dropped with `--contested drop`.
