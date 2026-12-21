@@ -40,6 +40,17 @@
 #       source         "review" (GitHub) | "note" (GitLab)
 #       debate_review, debate_head, debate_agreed, debate_contested
 #   .unresolved   count of unresolved threads
+#   .codex        Codex's own account of its latest round, parsed from the summary comment it edits in
+#                 place. A Codex round with no findings posts no review and no inline comment, so this
+#                 is the only place a clean round shows. null when there is no such comment, and
+#                 always null on GitLab.
+#       comment_id, author, updated_at
+#       code_review, security_review   each null, or:
+#           status         "completed" when the review finished, "failed" when Codex gave up,
+#                          null when that review never ran; any other value is still in progress
+#           commit_sha     the sha that review ran against
+#           on_head        commit_sha == .head
+#           has_any_findings, has_unresolved_findings   true/false, or null when Codex does not say
 #
 # Threads and top-level bodies are different objects on both forges. A round that reads only one
 # misses half the findings.
@@ -56,7 +67,7 @@ while [ $# -gt 0 ]; do
     --github) FORGE=github; shift ;;
     --gitlab) FORGE=gitlab; shift ;;
     --hostname) HOST="$2"; shift 2 ;;
-    -h|--help) sed -n '2,50p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,/^$/p' "$0"; exit 0 ;;
     *) if [ -z "$NUMBER" ]; then NUMBER="$1"; elif [ -z "$REPO" ]; then REPO="$1"; else echo "unexpected argument: $1" >&2; exit 2; fi; shift ;;
   esac
 done
@@ -87,6 +98,23 @@ JQ_MARKERS='
     | .debate_agreed |= (if . == null then null else tonumber end)
     | .debate_contested |= (if . == null then null else tonumber end)
     | . + {debate_review: (.debate_head != null)};
+'
+
+# jq: read the state Codex embeds in its summary comment. Only a Bot author counts, so a person
+# pasting the marker into a comment cannot fake a round.
+JQ_CODEX='
+  def codex_round($head):
+    if type != "object" then null
+    else {status, commit_sha, on_head: (.commit_sha == $head), has_any_findings, has_unresolved_findings}
+    end;
+  [ .[][] | select(.user.type == "Bot") | . as $c
+    | ((.body // "") | capture("<!-- codex-review-state:v1 (?<state>[{].*?[}]) -->").state
+       | try fromjson catch null) as $s
+    | select($s | type == "object")
+    | {comment_id: $c.id, author: $c.user.login, updated_at: $c.updated_at,
+       code_review: ($s.code_review | codex_round($head)),
+       security_review: ($s.security_review | codex_round($head))} ]
+  | sort_by(.updated_at) | last
 '
 
 # ============================================================ GitHub
@@ -147,8 +175,12 @@ query($owner:String!,$repo:String!,$pr:Int!,$endCursor:String){
                 state, commit_id, submitted_at, body, source: "review"}
        | select(.body != "") | review_marker ]')
 
+  local codex
+  codex=$(gh api --hostname "$HOST" "repos/$REPO/issues/$NUMBER/comments" --paginate --slurp \
+    | jq --arg head "$head" "$JQ_CODEX")
+
   emit "$head" "$pr_author" "$threads" "$reviews" \
-    '{"outdated":true,"review_commit_id":true,"author_bot_flag":true}'
+    '{"outdated":true,"review_commit_id":true,"author_bot_flag":true}' "$codex"
 }
 
 # ============================================================ GitLab
@@ -206,12 +238,12 @@ harvest_gitlab() {
   fi
 
   emit "$head" "$pr_author" "$threads" "$reviews" \
-    '{"outdated":false,"review_commit_id":false,"author_bot_flag":false}'
+    '{"outdated":false,"review_commit_id":false,"author_bot_flag":false}' null
 }
 
 # ============================================================ output
 emit() {
-  local head="$1" pr_author="$2" threads="$3" reviews="$4" caps="$5"
+  local head="$1" pr_author="$2" threads="$3" reviews="$4" caps="$5" codex="$6"
   local tmp tfile rfile
   tmp=$(mktemp -d)
   tfile="$tmp/t.json"
@@ -220,10 +252,10 @@ emit() {
   printf '%s' "$reviews" > "$rfile"
   if jq -n --arg forge "$FORGE" --arg host "$HOST" --arg repo "$REPO" --arg pr "$NUMBER" \
         --arg head "$head" --arg pr_author "$pr_author" \
-        --slurpfile t "$tfile" --slurpfile r "$rfile" --argjson caps "$caps" \
+        --slurpfile t "$tfile" --slurpfile r "$rfile" --argjson caps "$caps" --argjson codex "$codex" \
     '{forge:$forge, host:$host, repo:$repo, pr:($pr|tonumber), head:$head, pr_author:$pr_author,
       capabilities:$caps, threads:$t[0], reviews:$r[0],
-      unresolved:[$t[0][]|select(.resolved==false)]|length}'; then
+      unresolved:[$t[0][]|select(.resolved==false)]|length, codex:$codex}'; then
     rm -rf "$tmp"
     return 0
   fi

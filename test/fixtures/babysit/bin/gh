@@ -5,6 +5,7 @@ F="$FIXTURES/github"
 case "$*" in
   *"graphql"*)                 cat "$F/graphql.json" ;;
   *"/pulls/"*"/reviews"*)      cat "$F/reviews.json" ;;
+  *"/issues/"*"/comments"*)    cat "$F/issue-comments.json" ;;
   *"/pulls/"*" -q .user.login"*) echo "alice" ;;
   *) echo "fake gh: unexpected call: $*" >&2; exit 1 ;;
 esac
