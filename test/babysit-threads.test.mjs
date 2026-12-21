@@ -85,7 +85,7 @@ test('threads.sh github: a clean Codex round shows in .codex though it posts no 
   const out = harvest(['7', 'acme/app', '--github']);
   assert.equal(out.reviews.some(r => r.author.startsWith('chatgpt-codex-connector')), false);
   assert.deepEqual(out.codex, {
-    comment_id: 701,                                 // not 702: a person pasting the marker is not Codex
+    comment_id: 701,                                 // not 702 or 703: a person or another bot pasting the marker is not Codex
     author: 'chatgpt-codex-connector[bot]',
     updated_at: '2026-12-21T10:02:03Z',
     code_review: { status: 'completed', commit_sha: 'aaaa1111', on_head: true, has_any_findings: false, has_unresolved_findings: false },
@@ -97,7 +97,7 @@ test('threads.sh github: .codex reports a round that is not a pass as it stands'
   const marker = (state) => `<!-- codex-review-state:v1 ${typeof state === 'string' ? state : JSON.stringify(state)} -->`;
   const round = (commit_sha, status, any, unresolved) => ({ commit_sha, has_any_findings: any, has_unresolved_findings: unresolved, status });
   const notRun = round(null, null, null, null);
-  const codex = (id, updated_at, state) => ({ id, user: { login: 'chatgpt-codex-connector[bot]', type: 'Bot' }, updated_at, body: marker(state) });
+  const codex = (id, updated_at, state) => ({ id, user: { login: 'chatgpt-codex-connector[bot]', type: 'Bot' }, performed_via_github_app: { slug: 'chatgpt-codex-connector' }, updated_at, body: marker(state) });
   const codexOf = (comments) => harvestWith({ 'issue-comments.json': JSON.stringify([comments]) }).codex;
 
   assert.equal(codexOf([]), null);

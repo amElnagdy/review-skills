@@ -100,14 +100,14 @@ JQ_MARKERS='
     | . + {debate_review: (.debate_head != null)};
 '
 
-# jq: read the state Codex embeds in its summary comment. Only a Bot author counts, so a person
-# pasting the marker into a comment cannot fake a round.
+# jq: read the state Codex embeds in its summary comment. Only a comment posted through Codex's own
+# GitHub app counts, so neither a person nor another bot can fake a round by pasting the marker.
 JQ_CODEX='
   def codex_round($head):
     if type != "object" then null
     else {status, commit_sha, on_head: (.commit_sha == $head), has_any_findings, has_unresolved_findings}
     end;
-  [ .[][] | select(.user.type == "Bot") | . as $c
+  [ .[][] | select(.performed_via_github_app.slug == "chatgpt-codex-connector") | . as $c
     | ((.body // "") | capture("<!-- codex-review-state:v1 (?<state>[{].*?[}]) -->").state
        | try fromjson catch null) as $s
     | select($s | type == "object")
