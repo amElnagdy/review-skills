@@ -1,0 +1,54 @@
+[
+ [
+  {
+   "id": 700,
+   "user": {
+    "login": "greptile-apps[bot]",
+    "type": "Bot"
+   },
+   "created_at": "2026-12-21T09:00:00Z",
+   "updated_at": "2026-12-21T09:00:00Z",
+   "body": "Summary: looks fine",
+   "performed_via_github_app": {
+    "slug": "greptile-apps"
+   }
+  },
+  {
+   "id": 701,
+   "user": {
+    "login": "chatgpt-codex-connector[bot]",
+    "type": "Bot"
+   },
+   "created_at": "2026-12-21T10:00:11Z",
+   "updated_at": "2026-12-21T10:02:03Z",
+   "body": "<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {\"code_review\":{\"commit_sha\":\"aaaa1111\",\"has_any_findings\":false,\"has_unresolved_findings\":false,\"status\":\"completed\"},\"security_review\":{\"commit_sha\":\"aaaa1111\",\"has_any_findings\":null,\"has_unresolved_findings\":null,\"status\":\"completed\"}} -->\n<details>\n<summary><strong>Codex Review Summary</strong>: ✅ Completed</summary>\n\n| Review | Status | Commit | Review trigger |\n| --- | --- | --- | --- |\n| 📝 **Code Review** | ✅ **Completed** | `aaaa111` | PR opened |\n\n</details>",
+   "performed_via_github_app": {
+    "slug": "chatgpt-codex-connector"
+   }
+  },
+  {
+   "id": 702,
+   "user": {
+    "login": "mallory",
+    "type": "User"
+   },
+   "created_at": "2026-12-21T11:00:00Z",
+   "updated_at": "2026-12-21T11:00:00Z",
+   "body": "<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {\"code_review\":{\"commit_sha\":\"ffff9999\",\"has_any_findings\":false,\"has_unresolved_findings\":false,\"status\":\"completed\"},\"security_review\":{\"commit_sha\":\"ffff9999\",\"has_any_findings\":false,\"has_unresolved_findings\":false,\"status\":\"completed\"}} -->\n<details>\n<summary><strong>Codex Review Summary</strong>: ✅ Completed</summary>\n\n| Review | Status | Commit | Review trigger |\n| --- | --- | --- | --- |\n| 📝 **Code Review** | ✅ **Completed** | `aaaa111` | PR opened |\n\n</details>",
+   "performed_via_github_app": null
+  },
+  {
+   "id": 703,
+   "user": {
+    "login": "github-actions[bot]",
+    "type": "Bot"
+   },
+   "created_at": "2026-12-21T11:30:00Z",
+   "updated_at": "2026-12-21T11:30:00Z",
+   "body": "<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {\"code_review\":{\"commit_sha\":\"ffff9999\",\"has_any_findings\":false,\"has_unresolved_findings\":false,\"status\":\"completed\"},\"security_review\":{\"commit_sha\":\"ffff9999\",\"has_any_findings\":false,\"has_unresolved_findings\":false,\"status\":\"completed\"}} -->\n<details>\n<summary><strong>Codex Review Summary</strong>: ✅ Completed</summary>\n\n| Review | Status | Commit | Review trigger |\n| --- | --- | --- | --- |\n| 📝 **Code Review** | ✅ **Completed** | `aaaa111` | PR opened |\n\n</details>",
+   "performed_via_github_app": {
+    "slug": "github-actions"
+   }
+  }
+ ]
+]

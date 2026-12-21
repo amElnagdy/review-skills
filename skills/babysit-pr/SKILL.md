@@ -59,6 +59,12 @@ holds this SKILL.md):
 "<skill-dir>/scripts/threads.sh" <N> > /tmp/pr-<N>-round-<k>.json
 ```
 
+A Codex round with no findings shows on neither surface. Codex then posts no review and no inline
+comment, only a summary comment it keeps editing, and the harvest parses that comment into `.codex`.
+Its `code_review` and `security_review` each carry `status`, `commit_sha`, `on_head` (the sha equals
+`head`), `has_any_findings`, and `has_unresolved_findings`. An empty `.threads` and `.reviews` says
+nothing about Codex until you have read `.codex`.
+
 Never trust a filtered count without its unfiltered twin. Before applying any jq filter to the
 harvest, print the raw totals (`jq '{threads: (.threads|length), reviews: (.reviews|length)}'`) and
 compare. A filter that eliminates 100% of items is presumed broken until the field names are
@@ -255,17 +261,23 @@ round yourself. How depends on the reviewer, because they are triggered in three
   exits. It prints the review URL; exit code 3 means this head was already reviewed. It reviews
   exactly one head sha per run, so a run after a push always produces a fresh round. A run takes
   10 to 20 minutes.
-- Codex is a GitHub app (there is no GitLab equivalent). Mention `@codex review` in a PR comment,
-  then wait. It answers 8 to 15 minutes later, against whatever head was current when it ran. Check
-  `commit_id` on its review before believing it covers your push.
+- Codex is a GitHub app (there is no GitLab equivalent). Its summary comment lists what starts a
+  review: opening a PR, marking a draft ready, or a comment with `@codex review`. A push is not on
+  that list, so mention `@codex review` in a PR comment after each push, then wait on `.codex`, not
+  on a clock. Codex has finished in under two minutes on a small PR and taken over fifteen on a
+  larger one. The round for your push is in once `.codex.code_review` has `on_head: true` and a
+  `status` of `completed` or `failed`. A state on an older sha, or any other status, means Codex has
+  not finished your push, so keep waiting. `failed` means Codex gave up; mention it again.
 - Greptile and similar bots re-review every push on their own. Don't summon them; handle their
   findings when they show up.
 
 For a bot you are waiting on, wait at most 10 minutes past its usual window. If it is silent or
-rate-limited, mark that reviewer unavailable; do not wait out a cooldown. The one exception is the
-merge-gate reviewer at the merge gate, which has no timeout (see "Before merge"). Even a final
-test-only, documentation-only, or nit-only push gets a round. The merge gate below is meaningless if
-the last push went unreviewed.
+rate-limited, mark that reviewer unavailable; do not wait out a cooldown. Codex has no usual window.
+It is silent when, ten minutes after your mention, `.codex` is null or its `code_review` is still on
+an older sha. A review on the current head whose `status` is neither `completed` nor `failed` is
+running, not silent, so keep waiting on it. The one exception is the merge-gate reviewer at the
+merge gate, which has no timeout (see "Before merge"). Even a final test-only, documentation-only,
+or nit-only push gets a round. The merge gate below is meaningless if the last push went unreviewed.
 
 Run the repository's required gate once per consolidated repair push; never rerun an already-passing
 gate for the same SHA. If the user says "stop", "enough", or "push whatever you have", cancel active
@@ -284,10 +296,14 @@ reviewed SHA, and unavailable reviewers. Never describe an unreviewed head as cl
 The merge gate is an explicit clean round from the repo's primary reviewer on the exact merge
 candidate, the final head sha. Which reviewer that is depends on the repo.
 
-Where Codex is installed, mention `@codex review` after the final push and wait for its reply. A
-clean round is Codex saying so in plain words ("no findings", "good job") against the final head. No
-reply yet is not a pass. Codex answers 8 to 15 minutes after a push, and merging inside that window
-is how a real finding lands minutes after the merge.
+Where Codex is installed, mention `@codex review` after the final push and wait for `.codex`, not
+for a reply. A clean Codex round posts no review at all. It is clean when `.codex.code_review` has
+`status: completed`, `on_head: true`, and both `has_any_findings` and `has_unresolved_findings`
+false, and the harvest holds no unresolved Codex thread. If `security_review` ran (its `status` is
+not null), it must also be `completed` on the final head with neither findings field `true`. Codex
+has left both `null` on a clean security review. A null `.codex`, a state on an older sha, a
+`failed` review, or one still running is not a pass. Merging before the round completes is how a
+real finding lands minutes after the merge.
 
 Where debate-review is the reviewer (on GitLab it is usually the only one), run it on the final head.
 A clean round is all three of: its round body present in `.reviews` with `debate_head` equal to the
