@@ -243,9 +243,32 @@ test('extractJson + expectSchema', () => {
 });
 
 test('review isolation prefers user-config isolation and falls back to pure mode', () => {
-  assert.deepEqual(reviewIsolationArgs('flags: --read-only --ignore-user-config --pure'), ['--ignore-user-config']);
-  assert.deepEqual(reviewIsolationArgs('flags: --read-only --pure'), ['--pure']);
+  assert.deepEqual(reviewIsolationArgs('flags: --read-only --ignore-user-config --pure --isolated', 'opencode'), ['--ignore-user-config']);
+  assert.deepEqual(reviewIsolationArgs('flags: --read-only --pure', 'opencode'), ['--pure']);
+  assert.deepEqual(reviewIsolationArgs('flags: --read-only --pure --isolated', 'another-implementer'), ['--pure']);
   assert.deepEqual(reviewIsolationArgs('flags: --read-only'), []);
+});
+
+test('review isolation selects the OpenCode flag for the installed major version', async t => {
+  const binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dr-opencode-'));
+  const originalPath = process.env.PATH;
+  t.after(() => {
+    if (originalPath === undefined) delete process.env.PATH;
+    else process.env.PATH = originalPath;
+    fs.rmSync(binDir, { recursive: true, force: true });
+  });
+  process.env.PATH = [binDir, originalPath].filter(Boolean).join(path.delimiter);
+
+  const windows = process.platform === 'win32';
+  const binary = path.join(binDir, windows ? 'opencode.cmd' : 'opencode');
+  const help = 'flags: --read-only\n--pure (1.x only)\n--isolated (2.x only)';
+  for (const [version, flag] of [['1.4.0', '--pure'], ['opencode v2.6.6', '--isolated'], ['3.0.0', '--isolated']]) {
+    await t.test(version, () => {
+      const script = windows ? `@echo ${version}\r\n` : `#!/bin/sh\nprintf '%s\\n' '${version}'\n`;
+      fs.writeFileSync(binary, script, { mode: 0o755 });
+      assert.deepEqual(reviewIsolationArgs(help, 'opencode'), [flag]);
+    });
+  }
 });
 
 test('review prompts require Windows-portable shell commands', () => {

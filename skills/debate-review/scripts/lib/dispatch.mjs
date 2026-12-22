@@ -83,10 +83,23 @@ function supportsReadOnly(relayPath) {
 }
 
 /** Select the strongest portable isolation mode exposed by a delegate relay. */
-export function reviewIsolationArgs(help) {
+export function reviewIsolationArgs(help, implementer) {
   if (/--ignore-user-config/.test(help)) return ['--ignore-user-config'];
+  // The OpenCode relay advertises both flags, but only 2.x and later accept --isolated.
+  if (implementer === 'opencode' && /--isolated/.test(help) && opencodeSupportsIsolated()) {
+    return ['--isolated'];
+  }
   if (/--pure/.test(help)) return ['--pure'];
   return [];
+}
+
+function opencodeSupportsIsolated() {
+  const options = { encoding: 'utf8', timeout: 10_000, killSignal: 'SIGKILL' };
+  // A shell resolves the npm-installed opencode.cmd shim on Windows.
+  const probe = process.platform === 'win32'
+    ? spawnSync('opencode --version', { ...options, shell: true })
+    : spawnSync('opencode', ['--version'], options);
+  return probe.status === 0 && Number(/\d+/.exec(probe.stdout)?.[0]) >= 2;
 }
 
 // ---------- dispatch ----------
@@ -106,7 +119,7 @@ export function dispatch({ role, who, brief, cwd, outDir, timeout }) {
   const briefPath = path.join(dir, 'brief.md');
   fs.writeFileSync(briefPath, brief);
 
-  const isolation = reviewIsolationArgs(relayHelp(relay));
+  const isolation = reviewIsolationArgs(relayHelp(relay), who.implementer);
   if (isolation.length === 0) log(`WARNING ${role}: ${who.implementer}-delegate cannot isolate ambient integrations`);
   const args = [relay, '--brief', briefPath, '--cd', cwd, '--read-only', ...isolation, '--out-dir', dir, '--timeout', timeout];
   if (who.lane) args.push('--lane', who.lane);
