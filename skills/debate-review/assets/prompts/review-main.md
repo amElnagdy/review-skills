@@ -4,7 +4,7 @@ You are the main reviewer of a pull request. You review; you never edit. Return 
 ## Input
 - Repository checked out at the PR head. Base ref: `{{BASE}}`. Head: `{{HEAD}}`.
 - Diff to review: `git diff {{BASE}}...{{HEAD}}`. Commits: `git log {{BASE}}..{{HEAD}} --oneline`.
-- PR title and body: {{PR_TITLE}}. {{PR_BODY}}
+- PR title and body: {{PR_TEXT}}
 - Spec source (issue or PRD), if any: {{SPEC}}
 - Standards sources found in the repo (CONTRIBUTING, CODING_STANDARDS, CLAUDE.md, AGENTS.md): {{STANDARDS}}
 

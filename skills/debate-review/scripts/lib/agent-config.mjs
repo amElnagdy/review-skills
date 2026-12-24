@@ -4,17 +4,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+export const AGENT_DIRS = Object.freeze(['.claude', '.codex', '.opencode', '.cursor', '.gemini', '.pi', '.grok']);
+
 export const AGENT_CONFIG_PATHS = Object.freeze([
-  '.claude',
-  '.codex',
-  '.opencode',
+  ...AGENT_DIRS,
   'opencode.json',
   'opencode.jsonc',
   '.mcp.json',
-  '.cursor',
-  '.gemini',
-  '.pi',
-  '.grok',
   '.vscode/mcp.json',
 ]);
 

@@ -118,6 +118,18 @@ Azure DevOps has no single review object, so one debate-review is N inline threa
 thread carrying the marker. `--force` and the "already reviewed" check read the same marker back off
 the PR's threads, so a re-run on an unchanged head still exits 3.
 
+## Handling PR content
+
+Live reviews, including `--dry-run`, use the merge-base versions of recognized instruction and
+standards files such as `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md`. The diff still shows proposed
+rule changes. `--local` keeps the rules from your working tree snapshot.
+
+Each reviewer gets the PR and earlier findings as evidence. The prompts ask reviewers to stay
+inside the checkout. This does not enforce filesystem isolation. Reviews post automatically unless
+the rendered summary, inline comments or paths match a known credential pattern. A match also
+withholds a dry-run preview. These checks can miss sensitive text or flag examples. Treat the saved
+briefs and raw results as private.
+
 ## Local preview
 
 `--local` reviews the files on disk (committed, uncommitted, and untracked, honoring `.gitignore`)

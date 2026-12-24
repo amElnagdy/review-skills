@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { run, text, json } from './shell.mjs';
+import { assertNoSecrets } from './secrets.mjs';
 
 // Azure DevOps: the token audience `az rest` needs, and the API version every call is pinned to.
 const AZURE_RESOURCE = '499b84ac-1321-427f-aa17-267ca6975798';
@@ -272,6 +273,8 @@ export function alreadyReviewed(t, pr) {
   return notes.includes(marker);
 }
 
+export const NO_SPEC = 'none found, skip the Spec axis';
+
 /** Collect up to two referenced issues (#123) as the Spec source. */
 export function fetchSpec(t, pr, commitsText) {
   const haystack = `${pr.title}\n${pr.body}\n${commitsText}`;
@@ -298,7 +301,7 @@ export function fetchSpec(t, pr, commitsText) {
       // "#12" was not an issue (PR number, plain text). skip it
     }
   }
-  if (parts.length === 0) return 'none found, skip the Spec axis';
+  if (parts.length === 0) return NO_SPEC;
   return parts.join('\n\n---\n\n').slice(0, 8000);
 }
 
@@ -320,7 +323,9 @@ function stripHtml(html) {
  * Post one review with inline comments. `comments` items: { path, line, start_line?, body }.
  * Event is always COMMENT. never approve/request-changes on the author's behalf.
  */
-export function postReview(t, pr, body, comments) {
+export function postReview(t, pr, body, comments, context) {
+  // Also covers interrupted Azure runs saved by older versions.
+  assertNoSecrets(body, comments, context);
   if (t.host === 'github') return postGithub(t, pr, body, comments);
   if (t.host === 'azure') return postAzure(t, pr, body, comments);
   return postGitlab(t, pr, body, comments);
