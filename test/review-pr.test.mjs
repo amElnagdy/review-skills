@@ -381,6 +381,19 @@ test('review-pr: Azure resumes an interrupted post from the saved payload', () =
     assert.doesNotMatch(forceGitCalls, /--config-env=.*(?:cat-file|worktree|diff|log)/);
 
     const args = [script, url, '--repo-dir', repo, '--out-dir', out];
+    // Older versions could save a payload before any publication checks.
+    const token = 'ghp_' + 'a1B2'.repeat(9);
+    fs.writeFileSync(path.join(out, 'run.json'), JSON.stringify({
+      ...savedRun, posted: { ...savedRun.posted, body: token },
+    }));
+    const blocked = spawnSync('node', args, { encoding: 'utf8', env });
+    assert.equal(blocked.status, 1);
+    assert.match(blocked.stderr, /saved Azure review remains blocked/);
+    assert.ok(blocked.stderr.includes(out));
+    assert.ok(!blocked.stderr.includes(token));
+    assert.equal(fs.existsSync(log), false);
+    fs.writeFileSync(path.join(out, 'run.json'), JSON.stringify(savedRun));
+
     const failed = spawnSync('node', args, { encoding: 'utf8', env: { ...env, AZ_FAIL_POST: '1' } });
     assert.equal(failed.status, 1);
     assert.ok(JSON.parse(fs.readFileSync(path.join(out, 'run.json'))).posted);

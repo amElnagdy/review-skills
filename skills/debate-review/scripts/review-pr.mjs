@@ -19,7 +19,10 @@ import { fileURLToPath } from 'node:url';
 import { run, text, log } from './lib/shell.mjs';
 import { snapshotWorkingTree } from './lib/local.mjs';
 import { presentAgentConfig, sanitizeAgentConfig } from './lib/agent-config.mjs';
-import { parseTarget, parseOrigin, projectPath, cloneUrl, gitAuth, fetchPR, alreadyReviewed, fetchSpec, postReview } from './lib/forge.mjs';
+import { STANDARDS, useBaseInstructions } from './lib/policy.mjs';
+import { fence, fillTemplate } from './lib/brief.mjs';
+import { assertNoSecrets, findSecrets } from './lib/secrets.mjs';
+import { NO_SPEC, parseTarget, parseOrigin, projectPath, cloneUrl, gitAuth, fetchPR, alreadyReviewed, fetchSpec, postReview } from './lib/forge.mjs';
 import { diffLineMap, anchor } from './lib/diff.mjs';
 import { resolveRole, reviewerLabel, sameReviewerWarning, dispatch, extractJson, expectSchema } from './lib/dispatch.mjs';
 import { validateFindings, validateDebate, validateFinal } from './lib/validate.mjs';
@@ -64,6 +67,9 @@ Options:
 Project agent config (.claude, .codex, .cursor, .mcp.json, …) is stripped from the
 disposable checkout after the diff is computed. --local sanitizes the snapshot, not
 your working tree. --check warns if those paths are in the real cwd and does not delete.
+
+Live reviews use merge-base policy files and automatically post unless --dry-run
+or a known credential pattern blocks publication. --local keeps snapshot policies.
 
 Exit codes: 0 posted/printed/check ok · 1 failure · 2 usage · 3 head already reviewed (use --force)
 `;
@@ -230,11 +236,7 @@ function removeWorktree(clone, dir) {
 // ============================================================ briefs
 
 function prompt(name, vars) {
-  let body = fs.readFileSync(path.join(SKILL_DIR, 'assets', 'prompts', name), 'utf8');
-  for (const [key, value] of Object.entries(vars)) {
-    body = body.split(`{{${key}}}`).join(value);
-  }
-  return body;
+  return fillTemplate(fs.readFileSync(path.join(SKILL_DIR, 'assets', 'prompts', name), 'utf8'), vars);
 }
 
 /** Section n of references/schema.md ("## 1.", "## 2.", "## 3."), the schema text the implementer sees. */
@@ -245,9 +247,8 @@ function schemaSection(n) {
 
 /** Files that document how code should be written in this repo (the Standards axis). */
 function findStandards(worktree) {
-  const candidates = ['CONTRIBUTING.md', 'CODING_STANDARDS.md', 'CLAUDE.md', 'AGENTS.md', '.github/PULL_REQUEST_TEMPLATE.md', 'docs/agents'];
   const found = [];
-  for (const rel of candidates) {
+  for (const rel of STANDARDS) {
     const abs = path.join(worktree, rel);
     if (!fs.existsSync(abs)) continue;
     if (fs.statSync(abs).isDirectory()) {
@@ -256,7 +257,7 @@ function findStandards(worktree) {
       found.push(rel);
     }
   }
-  return found.length ? found.join(', ') : 'none found, skip the Standards axis';
+  return found;
 }
 
 function savedAzurePost(outDir, target, pr) {
@@ -374,7 +375,8 @@ async function main() {
     const savedPost = !printOnly && !opts.force && target.host === 'azure' ? savedAzurePost(outDir, target, pr) : null;
     if (savedPost) {
       try {
-        const result = postReview(target, { ...pr, postAttempt: savedPost.postAttempt }, savedPost.posted.body, savedPost.posted.comments);
+        const result = postReview(target, { ...pr, postAttempt: savedPost.postAttempt }, savedPost.posted.body,
+          savedPost.posted.comments, { outDir, resumed: true });
         savedPost.postResult = result;
         log(`resumed ${savedPost.posted.comments.length} saved inline comment(s): ${result.url}`);
         process.stdout.write(`${result.url}\n`);
@@ -425,6 +427,8 @@ async function main() {
     const lineMap = diffLineMap(diff);
     // Disposable checkout only (PR worktree or --local snapshot). Never the user's real tree.
     sanitizeAgentConfig(worktree, { protect: repoDirForRoles });
+    const standards = opts.local ? findStandards(worktree)
+      : useBaseInstructions(worktree, baseRef, { protect: repoDirForRoles });
 
     const who = {
       main: resolveRole('main', { explicit: opts.main, lane: opts.mainLane, cwd: repoDirForRoles }),
@@ -433,22 +437,23 @@ async function main() {
     runLog.who = who;
     save();
 
+    const asData = opts.local ? value => value : fence;
+    const trust = opts.local ? '' : `${prompt('review-trust.md', {})}\n`;
     const common = {
       BASE: baseRef,
       HEAD: pr.head,
-      PR_TITLE: pr.title,
-      PR_BODY: pr.body.slice(0, 6000) || '(empty)',
+      PR_TEXT: asData(`${pr.title}. ${pr.body.slice(0, 6000) || '(empty)'}`),
     };
     const send = (role, implementer, brief) => dispatch({
-      role, who: implementer, brief, cwd: worktree, outDir, timeout: opts.timeout,
+      role, who: implementer, brief: trust + brief, cwd: worktree, outDir, timeout: opts.timeout,
     });
 
-    const spec = opts.spec ?? (opts.local ? 'none found, skip the Spec axis' : fetchSpec(target, pr, commits));
+    const spec = opts.spec ?? (opts.local ? NO_SPEC : fetchSpec(target, pr, commits));
 
     const mainBrief = prompt('review-main.md', {
       ...common,
-      SPEC: spec,
-      STANDARDS: findStandards(worktree),
+      SPEC: spec === NO_SPEC ? spec : asData(spec),
+      STANDARDS: standards.length ? asData(standards.join(opts.local ? ', ' : '\n')) : 'none found, skip the Standards axis',
       SCHEMA_FINDINGS: schemaSection(1),
     });
     const mainRun = send('main', who.main, mainBrief);
@@ -460,7 +465,7 @@ async function main() {
 
     const debateBrief = prompt('review-debate.md', {
       ...common,
-      FINDINGS_JSON: JSON.stringify(findings, null, 2),
+      FINDINGS_JSON: asData(JSON.stringify(findings, null, 2)),
       SCHEMA_DEBATE: schemaSection(2),
     });
     const debateRun = send('debate', who.debate, debateBrief);
@@ -482,8 +487,8 @@ async function main() {
     } else {
       const finalBrief = prompt('review-rebuttal.md', {
         ...common,
-        FINDINGS_JSON: JSON.stringify(findings, null, 2),
-        DEBATE_JSON: JSON.stringify(debate, null, 2),
+        FINDINGS_JSON: asData(JSON.stringify(findings, null, 2)),
+        DEBATE_JSON: asData(JSON.stringify(debate, null, 2)),
         SCHEMA_FINAL: schemaSection(3),
       });
       const finalRun = send('final', who.main, finalBrief);
@@ -509,6 +514,8 @@ async function main() {
     }
     const body = renderBody({ who, finalDoc, posted: toPost, unanchored });
 
+    // Never persist a blocked payload as a resumable Azure post.
+    if (!printOnly) assertNoSecrets(body, comments, { outDir });
     runLog.posted = {
       body,
       comments,
@@ -517,6 +524,13 @@ async function main() {
     save();
 
     if (printOnly) {
+      if (opts.dryRun) {
+        const matches = findSecrets(body, comments);
+        if (matches.length) {
+          log(`WARNING: possible secret (${matches.join('; ')}). Preview withheld. Private artifacts in ${outDir}`);
+          return;
+        }
+      }
       const kind = opts.local ? 'local' : 'dry-run';
       process.stdout.write(`\n===== REVIEW BODY =====\n${body}\n`);
       for (const c of comments) {
