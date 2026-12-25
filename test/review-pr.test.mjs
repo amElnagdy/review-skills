@@ -672,6 +672,33 @@ test('reviewer identity: labels and duplicate detection handle missing and unpre
     'main and debate are both opencode; the debate is worth more with two different reviewers');
 });
 
+test('dispatch: a relay that dies on a re-run fails, it does not return the last run\'s result', () => {
+  const skills = fs.mkdtempSync(path.join(os.tmpdir(), 'dr-stale-skills-'));
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'dr-stale-out-'));
+  const relay = path.join(skills, 'probe-delegate/scripts/relay.mjs');
+  fs.mkdirSync(path.dirname(relay), { recursive: true });
+  fs.writeFileSync(relay, `
+if (process.argv.includes('--help')) { console.log('--read-only'); process.exit(0); }
+if (process.env.RELAY_DIES) process.exit(2);
+const fs = await import('node:fs');
+fs.writeFileSync(process.argv[process.argv.indexOf('--out-dir') + 1] + '/result.json',
+  JSON.stringify({ status: 'completed', finalMessage: 'first run' }));
+`);
+  const saved = process.env.DELEGATE_SKILLS_DIR;
+  process.env.DELEGATE_SKILLS_DIR = skills;
+  const send = () => dispatch({ role: 'main', who: { implementer: 'probe' }, brief: 'x', cwd: process.cwd(), outDir: out, timeout: '1m' });
+  try {
+    assert.equal(send().text, 'first run');
+    process.env.RELAY_DIES = '1';
+    assert.throws(send, /main: relay exited 2 without writing result\.json/);
+  } finally {
+    delete process.env.RELAY_DIES;
+    saved === undefined ? delete process.env.DELEGATE_SKILLS_DIR : (process.env.DELEGATE_SKILLS_DIR = saved);
+    fs.rmSync(skills, { recursive: true, force: true });
+    fs.rmSync(out, { recursive: true, force: true });
+  }
+});
+
 test('dispatch: a completed relay with readOnlyViolation is rejected', () => {
   const skills = fs.mkdtempSync(path.join(os.tmpdir(), 'dr-rov-skills-'));
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'dr-rov-out-'));
