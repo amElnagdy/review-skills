@@ -520,6 +520,86 @@ test('validate: contract checks fail closed and fill missing verdicts', async ()
   assert.throws(() => validateFinal({ schema: 'debate-review.final.v1', findings: [ok[0], ok[1], f('D1', { status: 'contested' })] }, findings, debate), /cannot be contested/);
 });
 
+// Regression (#18): the final-pass example used line_start/line_end 0, which validateFinal rejects.
+test('schema.md examples pass the validators that check reviewer replies', async () => {
+  const { validateFindings, validateDebate, validateFinal } = await import('../skills/debate-review/scripts/lib/validate.mjs');
+  // The script pastes these sections into the briefs verbatim, so a reviewer may copy an example as is.
+  const sections = fs.readFileSync(path.join(ROOT, 'skills/debate-review/references/schema.md'), 'utf8').split(/^## /m);
+  // "a | b" in an example lists the allowed values; a reply carries one of them.
+  const pickFirst = value => typeof value === 'string' ? value.split(' | ')[0]
+    : Array.isArray(value) ? value.map(pickFirst)
+    : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, pickFirst(v)]))
+    : value;
+  const [findings, debate, final] = [1, 2, 3].map(n => pickFirst(extractJson(sections[n])));
+  validateFindings(findings);
+  validateDebate(debate, findings);
+  validateFinal(final, findings, { new_findings: [] }); // the final example carries F1 only
+});
+
+// Regression (#18): with zero main findings the debate brief showed no finding shape, a reviewer answered with
+// invented fields (`line`, `title`, `body`), and validation aborted the whole run.
+test('review-pr: after zero main findings, the debate brief names the finding fields and a new D1 is printed at its line', () => {
+  const script = path.join(ROOT, 'skills/debate-review/scripts/review-pr.mjs');
+  const store = fs.mkdtempSync(path.join(os.tmpdir(), 'dr-zero-main-'));
+  const skills = path.join(store, 'skills');
+  const repo = path.join(store, 'repo');
+  const setup = path.join(skills, 'delegate-setup', 'scripts');
+  const relayDir = path.join(skills, 'opencode-delegate', 'scripts');
+  fs.mkdirSync(setup, { recursive: true });
+  fs.mkdirSync(relayDir, { recursive: true });
+  fs.mkdirSync(repo);
+
+  fs.writeFileSync(path.join(setup, 'config.mjs'), [
+    'console.log(JSON.stringify({ lanes: {',
+    "  'review-main':   { implementer: 'opencode', model: 'opencode/main-model' },",
+    "  'review-debate': { implementer: 'opencode', model: 'opencode/debate-model' },",
+    '} }));',
+  ].join('\n'));
+  // Main finds nothing, debate adds D1, and the final pass agrees with it.
+  fs.writeFileSync(path.join(relayDir, 'relay.mjs'), `
+if (process.argv.includes('--help')) { console.log('--read-only --ignore-user-config'); process.exit(0); }
+const fs = await import('node:fs');
+const args = process.argv;
+const brief = fs.readFileSync(args[args.indexOf('--brief') + 1], 'utf8');
+const out = args[args.indexOf('--out-dir') + 1];
+const finding = { file: 'a.txt', line_start: 2, line_end: 2, severity: 'blocking', axis: 'correctness',
+  claim: 'The added line is wrong.', evidence: 'a.txt:2 reads two.', recommendation: 'Fix it.', confidence: 0.9 };
+const doc = brief.includes('debate-review.final.v1')
+  ? { schema: 'debate-review.final.v1', summary: 'Do not ship.', findings: [{ id: 'D1', status: 'agreed', ...finding, debate_note: 'Holds.' }] }
+  : brief.includes('debate-review.debate.v1')
+    ? { schema: 'debate-review.debate.v1', verdicts: [], new_findings: [{ id: 'D1', ...finding }] }
+    : { schema: 'debate-review.findings.v1', verdict: 'approve', summary: 'Ship.', findings: [] };
+fs.writeFileSync(out + '/result.json', JSON.stringify({ status: 'completed', finalMessage: JSON.stringify(doc) }));
+`);
+
+  const git = (...args) => spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
+  try {
+    spawnSync('git', ['init', '-b', 'main', repo], { encoding: 'utf8' });
+    git('config', 'user.email', 'test@example.com');
+    git('config', 'user.name', 'Test');
+    git('config', 'commit.gpgsign', 'false');
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'one\n');
+    git('add', '-A');
+    git('commit', '-m', 'one');
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'one\ntwo\n');
+
+    const result = spawnSync('node', [script, '--local', '--repo-dir', repo, '--out-dir', path.join(store, 'out')], {
+      encoding: 'utf8', env: { ...process.env, DELEGATE_SKILLS_DIR: skills },
+    });
+    assert.equal(result.status, 0, result.stderr);
+
+    // There are no main findings to copy a shape from, so the brief itself must name every field.
+    const debateBrief = fs.readFileSync(path.join(store, 'out', 'debate', 'brief.md'), 'utf8');
+    for (const field of ['file', 'line_start', 'line_end', 'severity', 'claim', 'evidence', 'recommendation']) {
+      assert.ok(debateBrief.includes(`"${field}"`), `debate brief does not name "${field}"`);
+    }
+    assert.match(result.stdout, /===== a\.txt:2 =====/);
+    assert.match(result.stdout, /The added line is wrong\./);
+  } finally {
+    fs.rmSync(store, { recursive: true, force: true });
+  }
+});
+
 
 test('render: levels, alerts, marker first, body counts', async () => {
   const { levelOf, renderInline, renderBody } = await import('../skills/debate-review/scripts/lib/render.mjs');
