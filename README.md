@@ -102,12 +102,35 @@ result, spec and standards violations quoted against the rule, and little else. 
 can only refute a finding when it can point at the code that makes it impossible. Findings below the
 confidence floor are dropped before anything is posted.
 
+## Holding the merge
+
+A review comment stops nobody from merging. On GitHub, `--status` also marks the reviewed commit, and a
+branch rule can require that mark:
+
+1. Run the review with `--status`. The commit gets a `debate-review` status: `failure` when a P0 or P1
+   was posted, contested ones included, otherwise `success`.
+2. In the repository's rules for the default branch, turn on **Require status checks to pass** and add
+   `debate-review`.
+
+GitHub then refuses the merge while the review fails, and also when no review ran on the latest push.
+The account needs write access to the repository.
+
+Two limits to know:
+
+- Anyone with write access can set a commit status, including an agent that uses your login. This holds
+  an agent that forgot the review. It does not hold one that marks its own work. For that, post the
+  status from a GitHub App and select the app as the expected source in the rule.
+- A status belongs to the commit, so it counts for every PR that contains that commit. `--status`
+  therefore refuses a PR that targets anything but the default branch. Require the status on the default
+  branch only, and review a stacked PR with `--status --force` once it targets that branch.
+
 ## GitHub, GitLab and Azure DevOps
 
 | | GitHub | GitLab | Azure DevOps |
 | --- | --- | --- | --- |
 | Review posting | `gh api`, PR review with inline comments | `glab api`, MR discussions with diff positions | `az rest`, one comment thread per finding plus a closed summary thread |
 | Target URL | `/pull/<n>` | `/-/merge_requests/<n>` | `/_git/<repo>/pullrequest/<n>`, on `dev.azure.com` or `*.visualstudio.com` |
+| Merge-blocking status (`--status`) | commit status | not implemented yet | not implemented yet |
 | Spec source (`#123`) | issue | issue | work item |
 | Alert colours | yes | 17.10+ | no, alerts fall back to plain quotes |
 | Thread harvest (babysit-pr) | GraphQL review threads + REST reviews | discussions + notes | not implemented yet |

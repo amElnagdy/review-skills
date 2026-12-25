@@ -10,6 +10,13 @@ export function levelOf(finding) {
   return 'P2';
 }
 
+/** How many findings sit on each level. */
+export function countLevels(findings) {
+  const counts = { P0: 0, P1: 0, P2: 0 };
+  for (const f of findings) counts[levelOf(f)] += 1;
+  return counts;
+}
+
 const ALERT = { P0: 'CAUTION', P1: 'WARNING', P2: 'NOTE' };
 
 function statusPhrase(f) {
@@ -32,9 +39,8 @@ export function renderInline(f) {
 
 /** The one review body per head sha: marker, a count per level, who reviewed, the summary. */
 export function renderBody({ who, finalDoc, posted, unanchored }) {
-  const counts = { P0: 0, P1: 0, P2: 0 };
-  let contested = 0;
-  for (const f of posted) { counts[levelOf(f)] += 1; if (f.status === 'contested') contested += 1; }
+  const counts = countLevels(posted);
+  const contested = posted.filter(f => f.status === 'contested').length;
   const agreed = posted.length - contested;
 
   let body = `<!-- debate-review head=${finalDoc.head} main=${who.main.implementer} debate=${who.debate.implementer} agreed=${agreed} contested=${contested} p0=${counts.P0} p1=${counts.P1} p2=${counts.P2} -->\n`;

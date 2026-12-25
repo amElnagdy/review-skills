@@ -21,7 +21,7 @@ yourself, and you do not touch the PR.
 
 ```bash
 node "<skill-dir>/scripts/review-pr.mjs" --local [--base <ref>]
-node "<skill-dir>/scripts/review-pr.mjs" <pr-url | number> [--dry-run]
+node "<skill-dir>/scripts/review-pr.mjs" <pr-url | number> [--dry-run | --status]
 ```
 
 - If the user wants a review and there is no PR/MR URL, run `--local` from the repo (or `--repo-dir`). Do not invent a URL. Relay stdout. `--local` never talks to a forge and rejects non-UTF-8 Git paths rather than decoding them lossily.
@@ -29,6 +29,12 @@ node "<skill-dir>/scripts/review-pr.mjs" <pr-url | number> [--dry-run]
   `/_git/<repo>/pullrequest/N` URL (`dev.azure.com` or the legacy `*.visualstudio.com`). A bare number
   resolves against the cwd's `origin`, including Azure DevOps https and `ssh.dev.azure.com:v3/` remotes.
 - `--dry-run` prints a live PR review instead of posting it. It does not combine with `--local`.
+- `--status` also marks the reviewed commit on GitHub as `debate-review`: `failure` when a P0 or P1 was
+  posted, contested ones included, else `success`. Pass it when the repo's rules require that check, or
+  the user asks for the review to hold the merge. Each push needs its own review, because the mark belongs
+  to one commit. It refuses a PR that does not target the default branch; review that one without it, then
+  again with `--status --force` once it does. Use the same two flags for a head reviewed without a mark. Never set
+  the mark any other way.
 - Azure DevOps needs `az` logged in (`az login`) with access to the project. No extension is required,
   the script talks to the REST API through `az rest`. A review there is N inline comment threads plus
   one closed summary thread, since Azure DevOps has no single review object; the alert blockquotes
@@ -55,7 +61,7 @@ node "<skill-dir>/scripts/review-pr.mjs" <pr-url | number> [--dry-run]
 - Live PRs and `--dry-run` use recognized instruction and standards files from the merge base. This includes exact document imports such as `@docs/style.md`. Proposed edits remain in the diff. `--local` keeps the snapshot's own rules.
 - Live reviews still post automatically. The reviewers treat PR content and earlier findings as evidence and are asked to read only within the checkout. These instructions do not enforce filesystem isolation.
 - If publication or a dry-run preview is blocked by a possible credential, report the detector's location and the artifact directory without quoting the value or retrying. A match can be a false positive. Raw artifacts may contain sensitive text.
-- Exit code `3` means this head sha already has a debate-review. Re-run with `--force` to post again.
+- Exit code `3` means this head sha already has a debate-review. Re-run with `--force` to post again. Nothing was marked either.
 - A run takes minutes, since it is two or three implementer sessions back to back. Run it in the
   background and report the printed URL when it finishes. Don't poll tightly.
 
