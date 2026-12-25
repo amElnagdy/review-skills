@@ -22,11 +22,11 @@ import { presentAgentConfig, sanitizeAgentConfig } from './lib/agent-config.mjs'
 import { STANDARDS, useBaseInstructions } from './lib/policy.mjs';
 import { fence, fillTemplate } from './lib/brief.mjs';
 import { assertNoSecrets, findSecrets } from './lib/secrets.mjs';
-import { NO_SPEC, parseTarget, parseOrigin, projectPath, cloneUrl, gitAuth, fetchPR, alreadyReviewed, fetchSpec, postReview } from './lib/forge.mjs';
+import { NO_SPEC, parseTarget, parseOrigin, projectPath, cloneUrl, gitAuth, fetchPR, alreadyReviewed, fetchSpec, postReview, postStatus } from './lib/forge.mjs';
 import { diffLineMap, anchor } from './lib/diff.mjs';
 import { resolveRole, reviewerLabel, sameReviewerWarning, dispatch, extractJson, expectSchema } from './lib/dispatch.mjs';
 import { validateFindings, validateDebate, validateFinal } from './lib/validate.mjs';
-import { renderInline, renderBody } from './lib/render.mjs';
+import { countLevels, renderInline, renderBody } from './lib/render.mjs';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -60,6 +60,9 @@ Options:
   --out-dir <dir>           Artifacts (default: ~/.cache/debate-review/… ).
   --timeout <dur>           Per-implementer relay watchdog (default: 30m; 5m with --check).
   --dry-run                 Print a live PR review instead of posting. Does not combine with --local.
+  --status                  Also mark the reviewed commit: failure on any posted P0 or P1, else success.
+                            A branch rule that requires \`debate-review\` then holds the merge. GitHub only,
+                            and only for a PR into the default branch.
   --force                   Post even if this head sha already has a debate-review.
   --keep                    Keep the temporary worktree (PR) or snapshot clone (--local).
   --help
@@ -107,6 +110,7 @@ function parseArgs(argv) {
     else if (arg === '--dry-run') opts.dryRun = true;
     else if (arg === '--local') opts.local = true;
     else if (arg === '--check') opts.check = true;
+    else if (arg === '--status') opts.status = true;
     else if (arg === '--force') opts.force = true;
     else if (arg === '--keep') opts.keep = true;
     else if (arg.startsWith('--')) fail(2, `unknown option ${arg}`);
@@ -114,6 +118,9 @@ function parseArgs(argv) {
   }
 
   opts.timeout ??= opts.check ? '5m' : '30m';
+  if (opts.status && (opts.local || opts.check || opts.dryRun || opts.base)) {
+    fail(2, '--status marks a posted review of the whole PR; it does not combine with --local, --check, --dry-run, or --base');
+  }
   if (opts.check) {
     if (opts.local || opts.dryRun || positional.length !== 0) fail(2, '--check takes no PR URL, --local, or --dry-run');
     return opts;
@@ -361,7 +368,12 @@ async function main() {
     log(`local ${path.basename(repoDirForRoles)} @ ${pr.head.slice(0, 10)} (${pr.headRef} → ${pr.baseRef})`);
   } else {
     target = parseTarget(opts.target, currentOrigin());
+    if (opts.status && target.host !== 'github') fail(2, '--status works on GitHub only');
     pr = fetchPR(target);
+    // A status counts for every PR that holds the commit. One earned against another branch could let unread code through.
+    if (opts.status && pr.baseRef !== pr.defaultBranch) {
+      fail(2, `--status marks PRs into ${pr.defaultBranch} only; this one goes into ${pr.baseRef}`);
+    }
     log(`${projectPath(target)}#${target.number} @ ${pr.head.slice(0, 10)} (${pr.headRef} → ${pr.baseRef})`);
     outDir = opts.outDir || path.join(
       os.homedir(),
@@ -544,6 +556,11 @@ async function main() {
       save();
       log(`posted ${comments.length} inline comment(s): ${result.url}`);
       process.stdout.write(`${result.url}\n`);
+      if (opts.status) {
+        runLog.status = postStatus(target, pr, countLevels(toPost), result.url);
+        save();
+        log(`marked ${pr.head.slice(0, 10)} ${runLog.status.state}: ${runLog.status.description}`);
+      }
     }
   } finally {
     if (opts.local) {

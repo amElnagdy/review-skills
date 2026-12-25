@@ -118,6 +118,9 @@ export function dispatch({ role, who, brief, cwd, outDir, timeout }) {
   fs.mkdirSync(dir, { recursive: true });
   const briefPath = path.join(dir, 'brief.md');
   fs.writeFileSync(briefPath, brief);
+  // A re-run of the same head reuses this folder, and a relay can die before it writes.
+  const resultPath = path.join(dir, 'result.json');
+  fs.rmSync(resultPath, { force: true });
 
   const isolation = reviewIsolationArgs(relayHelp(relay), who.implementer);
   if (isolation.length === 0) log(`WARNING ${role}: ${who.implementer}-delegate cannot isolate ambient integrations`);
@@ -129,7 +132,6 @@ export function dispatch({ role, who, brief, cwd, outDir, timeout }) {
   const proc = spawnSync('node', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit'] });
   const seconds = Math.round((Date.now() - started) / 1000);
 
-  const resultPath = path.join(dir, 'result.json');
   if (!fs.existsSync(resultPath)) {
     throw new Error(`${role}: relay exited ${proc.status} without writing result.json`);
   }

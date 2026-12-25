@@ -207,7 +207,8 @@ export function fetchPR(t) {
     const env = ghEnv(t);
     const pr = json('gh', ['pr', 'view', String(t.number), '--repo', projectPath(t),
       '--json', 'title,body,url,headRefOid,headRefName,baseRefName'], { env });
-    const baseSha = text('gh', ['api', `repos/${projectPath(t)}/pulls/${t.number}`, '-q', '.base.sha'], { env });
+    const base = json('gh', ['api', `repos/${projectPath(t)}/pulls/${t.number}`,
+      '-q', '{sha: .base.sha, defaultBranch: .base.repo.default_branch}'], { env });
     return {
       title: pr.title,
       body: pr.body || '',
@@ -215,7 +216,8 @@ export function fetchPR(t) {
       head: pr.headRefOid,
       headRef: pr.headRefName,
       baseRef: pr.baseRefName,
-      baseSha,
+      baseSha: base.sha,
+      defaultBranch: base.defaultBranch,
       fetchRef: `pull/${t.number}/head`,
     };
   }
@@ -347,6 +349,20 @@ function postGithub(t, pr, body, comments) {
   const review = json('gh', ['api', '--method', 'POST', `repos/${projectPath(t)}/pulls/${t.number}/reviews`, '--input', '-'],
     { input: JSON.stringify(payload), env: ghEnv(t) });
   return { reviewId: review.id, url: review.html_url };
+}
+
+/** Mark the reviewed commit, so a branch rule that requires `debate-review` can hold the merge. */
+export function postStatus(t, pr, counts, url) {
+  const blocking = ['P0', 'P1'].filter(level => counts[level]).map(level => `${counts[level]} ${level}`).join(', ');
+  const status = {
+    context: 'debate-review',
+    state: blocking ? 'failure' : 'success',
+    description: blocking ? `Blocks the merge: ${blocking}` : 'No P0 or P1',
+    target_url: url,
+  };
+  run('gh', ['api', '--method', 'POST', `repos/${projectPath(t)}/statuses/${pr.head}`, '--input', '-'],
+    { input: JSON.stringify(status), env: ghEnv(t) });
+  return status;
 }
 
 function findingMarker(pr, c) {

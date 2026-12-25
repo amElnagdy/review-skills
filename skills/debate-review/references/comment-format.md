@@ -60,6 +60,20 @@ use the attempt id to avoid matching an older completed review. `--force` always
 A contested finding's first line reads `**<level>, contested. The second reviewer disagreed; the
 main reviewer holds it, reasons below.** <claim>`.
 
+## Commit status
+
+With `--status` on GitHub, after the review posts, the reviewed sha gets one commit status:
+
+| Field | Value |
+| --- | --- |
+| `context` | `debate-review` |
+| `state` | `failure` when the body counts any P0 or P1, else `success` |
+| `description` | `Blocks the merge: 1 P0, 2 P1` or `No P0 or P1` |
+| `target_url` | the review |
+
+Only the run that reviewed the head sets it. A run that finds the head already reviewed exits 3 and sets
+nothing, because an old marker does not say who wrote it or how much of the PR was read.
+
 ## Why the HTML markers
 
 - `babysit-pr` finds these threads by the `<!-- debate-review` marker, not by a `[bot]` author. The
