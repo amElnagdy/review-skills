@@ -573,7 +573,10 @@ async function main() {
   }
 }
 
-const invokedAsCli = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+// Node resolves symlinks in the module URL but not in argv[1], so compare real paths: a symlinked
+// skill directory would otherwise exit 0 without running.
+const realPath = file => { try { return fs.realpathSync(file); } catch { return path.resolve(file); } };
+const invokedAsCli = Boolean(process.argv[1]) && realPath(process.argv[1]) === realPath(fileURLToPath(import.meta.url));
 if (invokedAsCli) {
   main().catch(error => {
     process.stderr.write(`review-pr: ${error.message}\n`);

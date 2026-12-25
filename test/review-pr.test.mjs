@@ -286,6 +286,20 @@ test('review-pr: usage errors exit 2', () => {
   assert.equal(spawnSync('node', [script, '--help'], { encoding: 'utf8' }).status, 0);
 });
 
+test('review-pr: runs when invoked through a symlinked skill directory', () => {
+  // Skill installers and shared config dirs often link the skill directory instead of copying it.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dr-symlink-'));
+  try {
+    const linked = path.join(dir, 'debate-review');
+    fs.symlinkSync(path.join(ROOT, 'skills/debate-review'), linked, 'dir');
+    const result = spawnSync('node', [path.join(linked, 'scripts/review-pr.mjs'), '--help'], { encoding: 'utf8' });
+    assert.equal(result.status, 0);
+    assert.match(result.stdout, /^debate-review · review-pr\.mjs/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('review-pr: --spec is read at parse time', () => {
   const script = path.join(ROOT, 'skills/debate-review/scripts/review-pr.mjs');
   const spawn = (args, input) => spawnSync('node', [script, ...args], { encoding: 'utf8', input });
