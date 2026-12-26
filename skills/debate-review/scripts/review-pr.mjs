@@ -433,7 +433,8 @@ async function main() {
 
   try {
     fs.mkdirSync(outDir, { recursive: true });
-    const diff = text('git', ['-C', worktree, 'diff', `${baseRef}...HEAD`]);
+    // diffLineMap reads this, so the user's color, external diff tool and path quoting must not change it.
+    const diff = text('git', ['-C', worktree, '-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', `${baseRef}...HEAD`]);
     if (!diff.trim()) throw new Error('empty diff, nothing to review');
     const commits = text('git', ['-C', worktree, 'log', `${baseRef}..HEAD`, '--oneline']);
     const lineMap = diffLineMap(diff);
