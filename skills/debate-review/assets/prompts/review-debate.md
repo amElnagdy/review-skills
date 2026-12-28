@@ -53,5 +53,5 @@ you actually read? Plausible under a failure scenario you can state? Actionable?
 fails one. Every `F*` id still needs exactly one verdict. A verdict on an `F*` does not suppress a `D*`
 at the same location for a different failure. Record both.
 
-## Schema
+{{GUIDE}}## Schema
 {{SCHEMA_DEBATE}}

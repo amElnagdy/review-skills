@@ -38,6 +38,10 @@ on the same implementer still read as two distinct reviewer labels. With no mode
 shows the implementer alone. The HTML marker keeps `main=<implementer> debate=<implementer>`: the model
 is a lane detail, and changing marker fields would break older `babysit-pr` parsers.
 
+With a `REVIEW.md` at the root of the repo, the reviewer line ends with ``Judged by `REVIEW.md`.`` and the
+levels follow that guide. When the guide has rules the review does not follow, the body ends with a list of
+them.
+
 ## Inline comment
 
 ```
@@ -50,7 +54,13 @@ is a lane detail, and changing marker fields would break older `babysit-pr` pars
 Suggested: <recommendation>
 
 _<debate_note>_
+
+_<guide note>_
 ```
+
+The last line is there only when the repo's `REVIEW.md` and the reviewer disagree on the severity:
+`` `REVIEW.md` makes this non-blocking. ``, the same with `blocking`, or `` `REVIEW.md` makes this
+non-blocking, but a blocking security finding stays blocking. ``
 
 Azure DevOps prepends `<!-- debate-review finding=<content-hash> head=<sha> [attempt=<id>] -->` to
 identify threads that landed before a posting failure. A retry without `--force` resumes the exact

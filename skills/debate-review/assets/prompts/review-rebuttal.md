@@ -38,5 +38,5 @@ matching `debate-review.final.v1` and nothing after it.
 - `summary` is the ship/no-ship read after debate, one paragraph under 120 words. Name what is still
   blocking. Withdrawn or downgraded findings get one clause each, not their full argument.
 
-## Schema
+{{GUIDE}}## Schema
 {{SCHEMA_FINAL}}

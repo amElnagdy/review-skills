@@ -19,14 +19,14 @@ import { fileURLToPath } from 'node:url';
 import { run, text, log } from './lib/shell.mjs';
 import { snapshotWorkingTree } from './lib/local.mjs';
 import { presentAgentConfig, sanitizeAgentConfig } from './lib/agent-config.mjs';
-import { STANDARDS, useBaseInstructions } from './lib/policy.mjs';
+import { STANDARDS, useBaseInstructions, useSnapshotGuide } from './lib/policy.mjs';
 import { fence, fillTemplate } from './lib/brief.mjs';
 import { assertNoSecrets, findSecrets } from './lib/secrets.mjs';
 import { NO_SPEC, parseTarget, parseOrigin, projectPath, cloneUrl, gitAuth, fetchPR, alreadyReviewed, fetchSpec, postReview, postStatus } from './lib/forge.mjs';
 import { diffLineMap, anchor } from './lib/diff.mjs';
 import { resolveRole, reviewerLabel, sameReviewerWarning, dispatch, extractJson, expectSchema } from './lib/dispatch.mjs';
-import { validateFindings, validateDebate, validateFinal } from './lib/validate.mjs';
-import { countLevels, renderInline, renderBody } from './lib/render.mjs';
+import { validateFindings, validateDebate, validateFinal, checkGuide } from './lib/validate.mjs';
+import { countLevels, renderInline, renderBody, underGuide } from './lib/render.mjs';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -70,6 +70,9 @@ Options:
 Project agent config (.claude, .codex, .cursor, .mcp.json, …) is stripped from the
 disposable checkout after the diff is computed. --local sanitizes the snapshot, not
 your working tree. --check warns if those paths are in the real cwd and does not delete.
+
+A REVIEW.md at the root of the repo decides what the reviewers report and how much it
+matters. It cannot lower a blocking security finding or change how the review runs.
 
 Live reviews use merge-base policy files and automatically post unless --dry-run
 or a known credential pattern blocks publication. --local keeps snapshot policies.
@@ -247,10 +250,13 @@ function prompt(name, vars) {
 }
 
 /** Section n of references/schema.md ("## 1.", "## 2.", "## 3."), the schema text the implementer sees. */
-function schemaSection(n) {
+function schemaSection(n, guided) {
   const md = fs.readFileSync(path.join(SKILL_DIR, 'references', 'schema.md'), 'utf8');
-  return '## ' + md.split(/^## /m)[n];
+  const section = '## ' + md.split(/^## /m)[n];
+  return guided ? section.replace(/^( *)"severity": .*$/m, '$&\n$1"guide_severity": "blocking | non-blocking",') : section;
 }
+
+const GUIDE_FROM_BASE = 'It is the merge-base\nversion, so this change cannot edit the rules it is judged by. Where the diff edits the guide, the\ncheckout keeps the old text on purpose. ';
 
 /** Files that document how code should be written in this repo (the Standards axis). */
 function findStandards(worktree) {
@@ -439,8 +445,10 @@ async function main() {
     const lineMap = diffLineMap(diff);
     // Disposable checkout only (PR worktree or --local snapshot). Never the user's real tree.
     sanitizeAgentConfig(worktree, { protect: repoDirForRoles });
-    const standards = opts.local ? findStandards(worktree)
+    const { standards, guide } = opts.local ? { standards: findStandards(worktree), guide: useSnapshotGuide(worktree, { protect: repoDirForRoles }) }
       : useBaseInstructions(worktree, baseRef, { protect: repoDirForRoles });
+    const guided = guide.length > 0;
+    if (guided) log('REVIEW.md found; the reviewers follow it on what to report and how much it matters');
 
     const who = {
       main: resolveRole('main', { explicit: opts.main, lane: opts.mainLane, cwd: repoDirForRoles }),
@@ -455,6 +463,10 @@ async function main() {
       BASE: baseRef,
       HEAD: pr.head,
       PR_TEXT: asData(`${pr.title}. ${pr.body.slice(0, 6000) || '(empty)'}`),
+      GUIDE: guided ? prompt('review-guide.md', {
+        GUIDE_SOURCE: opts.local ? '' : GUIDE_FROM_BASE,
+        GUIDE_FILES: guide.map(file => `- \`${file}\``).join('\n'),
+      }) : '',
     };
     const send = (role, implementer, brief) => dispatch({
       role, who: implementer, brief: trust + brief, cwd: worktree, outDir, timeout: opts.timeout,
@@ -466,10 +478,11 @@ async function main() {
       ...common,
       SPEC: spec === NO_SPEC ? spec : asData(spec),
       STANDARDS: standards.length ? asData(standards.join(opts.local ? ', ' : '\n')) : 'none found, skip the Standards axis',
-      SCHEMA_FINDINGS: schemaSection(1),
+      SCHEMA_FINDINGS: schemaSection(1, guided),
     });
     const mainRun = send('main', who.main, mainBrief);
     const findings = validateFindings(extractJson(mainRun.text));
+    if (guided) checkGuide('main', findings.findings, findings.guide_unfollowed);
     findings.findings = findings.findings.filter(f => (f.confidence ?? 1) >= opts.minConfidence);
     runLog.stages.main = { seconds: mainRun.seconds, doc: findings };
     save();
@@ -478,10 +491,11 @@ async function main() {
     const debateBrief = prompt('review-debate.md', {
       ...common,
       FINDINGS_JSON: asData(JSON.stringify(findings, null, 2)),
-      SCHEMA_DEBATE: schemaSection(2),
+      SCHEMA_DEBATE: schemaSection(2, guided),
     });
     const debateRun = send('debate', who.debate, debateBrief);
     const debate = validateDebate(extractJson(debateRun.text), findings);
+    if (guided) checkGuide('debate', debate.new_findings);
     debate.new_findings = debate.new_findings.filter(f => (f.confidence ?? 1) >= opts.minConfidence);
     runLog.stages.debate = { seconds: debateRun.seconds, doc: debate };
     save();
@@ -501,19 +515,22 @@ async function main() {
         ...common,
         FINDINGS_JSON: asData(JSON.stringify(findings, null, 2)),
         DEBATE_JSON: asData(JSON.stringify(debate, null, 2)),
-        SCHEMA_FINAL: schemaSection(3),
+        SCHEMA_FINAL: schemaSection(3, guided),
       });
       const finalRun = send('final', who.main, finalBrief);
       finalDoc = validateFinal(extractJson(finalRun.text), findings, debate);
+      if (guided) checkGuide('final', finalDoc.findings);
       runLog.stages.final = { seconds: finalRun.seconds, doc: finalDoc };
     }
     finalDoc.head = pr.head;
-    const axisOf = new Map([...findings.findings, ...debate.new_findings].map(f => [f.id, f.axis]));
-    for (const f of finalDoc.findings || []) if (!f.axis) f.axis = axisOf.get(f.id);
+    const raised = new Map([...findings.findings, ...debate.new_findings].map(f => [f.id, f]));
+    for (const f of finalDoc.findings || []) if (!f.axis) f.axis = raised.get(f.id)?.axis;
     save();
 
-    const toPost = (finalDoc.findings || []).filter(f =>
+    let toPost = (finalDoc.findings || []).filter(f =>
       f.status === 'agreed' || (f.status === 'contested' && opts.contested === 'post'));
+    // The axis comes from the pass that raised the finding. The final call owes none, so it cannot take one off security.
+    if (guided) toPost = toPost.map(f => underGuide({ guide_severity: raised.get(f.id).guide_severity, ...f, axis: raised.get(f.id).axis }));
 
     const comments = [];
     const unanchored = [];
@@ -524,7 +541,8 @@ async function main() {
       if (a.snapped) body += `\n_(anchored to the nearest diff line; the finding named ${f.line_start}-${f.line_end})_\n`;
       comments.push({ ...a, body, claim: f.claim });
     }
-    const body = renderBody({ who, finalDoc, posted: toPost, unanchored });
+    const unfollowed = findings.guide_unfollowed ?? [];
+    const body = renderBody({ who, finalDoc, posted: toPost, unanchored, guide: guided ? { unfollowed } : undefined });
 
     // Never persist a blocked payload as a resumable Azure post.
     if (!printOnly) assertNoSecrets(body, comments, { outDir });
