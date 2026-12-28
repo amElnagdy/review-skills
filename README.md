@@ -102,6 +102,46 @@ result, spec and standards violations quoted against the rule, and little else. 
 can only refute a finding when it can point at the code that makes it impossible. Findings below the
 confidence floor are dropped before anything is posted.
 
+## Your own rules: `REVIEW.md`
+
+A finding that must stop one project is a small note in another. Put a `REVIEW.md` at the root of the
+repository to say which is which, and every reviewer follows it:
+
+```markdown
+# Review guide
+
+## What holds a merge
+- A user loses data, or sees someone else's.
+- A command or a page that worked before now fails.
+
+## What does not
+- A wrong label, date or color. It goes to an issue.
+
+## Do not report
+- Anything under `generated/`.
+```
+
+The project decides what matters, and the skill decides how the review runs:
+
+| When the two disagree on | Who wins |
+| --- | --- |
+| What to report, and what to skip | `REVIEW.md` |
+| Whether a finding is blocking | `REVIEW.md`, except for a security finding |
+| A security finding the reviewer calls blocking | The skill. It stays blocking, and the comment says that the guide disagrees |
+| Evidence for each finding, the second reviewer, never approving | The skill. The review lists the rules it does not follow |
+
+The security exception is in the script, not only in the prompt. It covers what the reviewers put on the
+security axis, so it is as good as their judgment.
+
+- The reviewers read the version at the merge base, so a PR cannot edit the rules it is judged by. A branch
+  cut before the guide was merged has to take in the base branch first. `--local` uses the guide in your
+  working tree.
+- Only `REVIEW.md` at the root counts, in capitals. It can pull in other documents with `@docs/file.md`.
+- Each run reads the whole PR and knows nothing of earlier reviews. A rule such as "later reviews only
+  hold for serious defects" has no effect: every review is read as the first.
+- `AGENTS.md` or `CLAUDE.md` says what the project's rules are. `REVIEW.md` says whether breaking one
+  holds the merge. Claude Code's Code Review reads a file with the same name, so one guide can serve both.
+
 ## Holding the merge
 
 A review comment stops nobody from merging. On GitHub, `--status` also marks the reviewed commit, and a
@@ -144,7 +184,7 @@ the PR's threads, so a re-run on an unchanged head still exits 3.
 ## Handling PR content
 
 Live reviews, including `--dry-run`, use the merge-base versions of recognized instruction and
-standards files such as `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md`. The diff still shows proposed
+standards files such as `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md` and `REVIEW.md`. The diff still shows proposed
 rule changes. `--local` keeps the rules from your working tree snapshot.
 
 Each reviewer gets the PR and earlier findings as evidence. The prompts ask reviewers to stay

@@ -65,5 +65,5 @@ bar become findings.
 - Do not stop at the first qualifying finding, and do not pad. Zero findings with `verdict: approve`
   is the correct answer for a clean diff. Under 15 findings. `summary` under 300 words.
 
-## Schema
+{{GUIDE}}## Schema
 {{SCHEMA_FINDINGS}}

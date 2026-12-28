@@ -105,6 +105,20 @@ reorder them or add a `##` heading above section 3.
   the second model is never posted. A `D*` that duplicates an `F*` is `withdrawn` with `debate_note`
   "duplicate of F<n>".
 
+## With a review guide
+
+When the repo has a `REVIEW.md` at its root, the briefs add `assets/prompts/review-guide.md` and the
+documents carry two more fields:
+
+- `guide_severity`, `blocking | non-blocking`, next to `severity` on every finding in sections 1, 2 and 3.
+  It is the severity the guide gives the finding, while `severity` stays the reviewer's own. When the final
+  call leaves it out, the one from the pass that raised the finding counts, and without that `severity`.
+- `guide_unfollowed`, an optional array of strings at the top level of section 1. It names the rules that
+  ask the review for something the guide cannot decide.
+
+The script posts `guide_severity` as the finding's severity. A finding on the `security` axis, or with no
+axis, whose own `severity` is `blocking` stays blocking.
+
 ## Run log
 
 `<out-dir>/run.json` keeps all three documents plus timings, implementers, lanes, and the posted

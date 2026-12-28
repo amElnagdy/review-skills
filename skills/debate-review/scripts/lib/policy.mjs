@@ -16,6 +16,9 @@ export const STANDARDS = [
   'CONTRIBUTING.md', 'CODING_STANDARDS.md', 'CLAUDE.md', 'AGENTS.md', '.github/PULL_REQUEST_TEMPLATE.md', 'docs/agents',
 ];
 
+/** The maintainers' rules for reviews alone. Only this name at the root of the repo. */
+export const REVIEW_GUIDE = 'REVIEW.md';
+
 /** Text an instruction file can pull in: these types, and names without a dot such as README. Not code or data. */
 const DOCUMENT = /(?:\.(?:md|mdc|mdx|markdown|txt|rst|adoc)|(?:^|\/)[^./]+)$/i;
 const LINK = '120000';
@@ -36,7 +39,7 @@ function hasInstructionName(file) {
 }
 
 function isInstructionFile(file) {
-  return hasInstructionName(file) || under(file, STANDARDS);
+  return hasInstructionName(file) || under(file, [...STANDARDS, REVIEW_GUIDE]);
 }
 
 /** Agent config folders hold rules, skills and commands. Only documents an instruction file pulls in return. */
@@ -145,8 +148,9 @@ function resolveDocument(file, base, head, blob, remove) {
   }
 }
 
-function baseDocuments(base, head, blob) {
-  const pending = new Set([...base.keys()].filter(file => isInstructionFile(file) && !inAgentDir(file)));
+/** `start` and every document it pulls in, as they are in `base`. */
+function baseDocuments(base, head, blob, start) {
+  const pending = new Set(start);
   const documents = new Map();
   const remove = new Set();
   // Set iteration also visits new imports, with each distinct path processed once.
@@ -167,21 +171,52 @@ function baseDocuments(base, head, blob) {
   return { documents, remove };
 }
 
-/** PR worktrees only. The original commit diff remains available to all three reviewers. */
-export function useBaseInstructions(root, baseRef, { protect } = {}) {
+/** The review guide and the documents it pulls in, or nothing when the tree has no guide. */
+function guideDocuments(base, head, blob) {
+  const { documents } = baseDocuments(base, head, blob, [REVIEW_GUIDE]);
+  return documents.has(REVIEW_GUIDE) ? documents : new Map();
+}
+
+function refuseProtected(root, protect) {
   if (protect && fs.realpathSync(root) === fs.realpathSync(protect)) {
     throw new Error('refusing to replace instruction files in the protected tree');
   }
-  const byFile = entries => new Map(entries.filter(e => e.mode !== SUBMODULE && !e.raw).map(e => [e.file, e]));
-  const headTree = listTree(root, 'HEAD');
-  const head = byFile(headTree);
-  const base = byFile(listTree(root, text('git', ['-C', root, 'merge-base', baseRef, 'HEAD'])));
+}
+
+const byFile = entries => new Map(entries.filter(e => e.mode !== SUBMODULE && !e.raw).map(e => [e.file, e]));
+
+function blobReader(root) {
   const blobs = new Map();
-  const blob = sha => {
+  return sha => {
     if (!blobs.has(sha)) blobs.set(sha, run('git', ['-C', root, 'cat-file', 'blob', sha], { encoding: 'buffer' }).stdout);
     return blobs.get(sha);
   };
-  const { documents, remove } = baseDocuments(base, head, blob);
+}
+
+/**
+ * The files of the review guide in a --local snapshot, which is reviewed by its own rules. They are written
+ * again, because a guide can pull in a document from an agent config folder that is already stripped.
+ */
+export function useSnapshotGuide(root, { protect } = {}) {
+  refuseProtected(root, protect);
+  const tree = byFile(listTree(root, 'HEAD'));
+  const documents = guideDocuments(tree, tree, blobReader(root));
+  for (const [file, body] of documents) writeFile(root, file, body);
+  return [...documents.keys()];
+}
+
+/**
+ * PR worktrees only. The original commit diff remains available to all three reviewers.
+ * Returns the standards files and the files of the review guide, all now at the merge base.
+ */
+export function useBaseInstructions(root, baseRef, { protect } = {}) {
+  refuseProtected(root, protect);
+  const headTree = listTree(root, 'HEAD');
+  const head = byFile(headTree);
+  const base = byFile(listTree(root, text('git', ['-C', root, 'merge-base', baseRef, 'HEAD'])));
+  const blob = blobReader(root);
+  const { documents, remove } = baseDocuments(base, head, blob,
+    [...base.keys()].filter(file => isInstructionFile(file) && !inAgentDir(file)));
   const ancestors = new Set([...remove].flatMap(parents));
   for (const { mode, file, raw } of headTree) {
     if (mode === SUBMODULE) continue;
@@ -197,5 +232,8 @@ export function useBaseInstructions(root, baseRef, { protect } = {}) {
   }
   for (const [file, body] of documents) writeFile(root, file, body);
   for (const { mode, file } of head.values()) if (mode === LINK) dropEscapingLink(root, file);
-  return [...documents.keys()].filter(file => under(file, STANDARDS)).sort();
+  return {
+    standards: [...documents.keys()].filter(file => under(file, STANDARDS)).sort(),
+    guide: [...guideDocuments(base, head, blob).keys()],
+  };
 }
