@@ -106,3 +106,15 @@ export function validateFinal(doc, findings, debate, role = 'final') {
   }
   return doc;
 }
+
+/** The fields a review guide adds. A finding without `guide_severity` keeps the severity it had. */
+export function checkGuide(role, findings, unfollowed = []) {
+  for (const f of findings) {
+    if (f.guide_severity !== undefined && !SEVERITIES.has(f.guide_severity)) {
+      throw problem(role, `${f.id} guide_severity must be blocking|non-blocking`);
+    }
+  }
+  if (!Array.isArray(unfollowed) || unfollowed.some(rule => typeof rule !== 'string')) {
+    throw problem(role, 'guide_unfollowed must be an array of strings');
+  }
+}

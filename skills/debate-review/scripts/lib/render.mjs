@@ -17,6 +17,19 @@ export function countLevels(findings) {
   return counts;
 }
 
+/**
+ * A finding with the severity that counts under the repo's review guide, and a note for the reader when
+ * the guide disagrees with the reviewer. The guide decides, except that it cannot lower a blocking
+ * security finding. A finding that names no axis might be one.
+ */
+export function underGuide(f) {
+  if ((f.guide_severity ?? f.severity) === f.severity) return f;
+  if (f.severity === 'blocking' && (f.axis ?? 'security') === 'security') {
+    return { ...f, guide_note: '`REVIEW.md` makes this non-blocking, but a blocking security finding stays blocking.' };
+  }
+  return { ...f, severity: f.guide_severity, guide_note: `\`REVIEW.md\` makes this ${f.guide_severity}.` };
+}
+
 const ALERT = { P0: 'CAUTION', P1: 'WARNING', P2: 'NOTE' };
 
 function statusPhrase(f) {
@@ -34,11 +47,15 @@ export function renderInline(f) {
   if (f.evidence) body += `${f.evidence}\n\n`;
   if (f.recommendation) body += `Suggested: ${f.recommendation}\n\n`;
   if (f.debate_note) body += `_${f.debate_note}_\n`;
+  if (f.guide_note) body += `\n_${f.guide_note}_\n`;
   return body;
 }
 
-/** The one review body per head sha: marker, a count per level, who reviewed, the summary. */
-export function renderBody({ who, finalDoc, posted, unanchored }) {
+/**
+ * The one review body per head sha: marker, a count per level, who reviewed, the summary. `guide` is set
+ * when the repo has a review guide, with the rules in it that the review could not follow.
+ */
+export function renderBody({ who, finalDoc, posted, unanchored, guide }) {
   const counts = countLevels(posted);
   const contested = posted.filter(f => f.status === 'contested').length;
   const agreed = posted.length - contested;
@@ -46,7 +63,7 @@ export function renderBody({ who, finalDoc, posted, unanchored }) {
   let body = `<!-- debate-review head=${finalDoc.head} main=${who.main.implementer} debate=${who.debate.implementer} agreed=${agreed} contested=${contested} p0=${counts.P0} p1=${counts.P1} p2=${counts.P2} -->\n`;
   body += `| Level | Count |\n| --- | ---: |\n`;
   body += `| P0 | ${counts.P0} |\n| P1 | ${counts.P1} |\n| P2 | ${counts.P2} |\n| contested | ${contested} |\n\n`;
-  body += `**debate-review** on \`${finalDoc.head.slice(0, 7)}\`, main \`${reviewerLabel(who.main)}\`, second \`${reviewerLabel(who.debate)}\`.\n\n`;
+  body += `**debate-review** on \`${finalDoc.head.slice(0, 7)}\`, main \`${reviewerLabel(who.main)}\`, second \`${reviewerLabel(who.debate)}\`.${guide ? ' Judged by `REVIEW.md`.' : ''}\n\n`;
   body += `${finalDoc.summary || ''}\n`;
 
   if (unanchored.length > 0) {
@@ -54,6 +71,11 @@ export function renderBody({ who, finalDoc, posted, unanchored }) {
     for (const f of unanchored) {
       body += `\n- **${levelOf(f)}, ${f.status}.** \`${f.file}:${f.line_start}\` ${f.claim}`;
     }
+    body += '\n';
+  }
+  if (guide?.unfollowed.length > 0) {
+    body += `\nRules in \`REVIEW.md\` that this review does not follow. The guide decides what to report and how much it matters, not how the review runs:\n`;
+    for (const rule of guide.unfollowed) body += `\n- ${rule.replace(/\s+/g, ' ').trim()}`;
     body += '\n';
   }
   return body;
