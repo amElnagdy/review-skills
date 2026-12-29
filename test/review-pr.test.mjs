@@ -272,11 +272,11 @@ test('review isolation selects the OpenCode flag for the installed major version
 });
 
 test('review prompts require Windows-portable shell commands', () => {
-  for (const name of ['review-main.md', 'review-debate.md']) {
-    const prompt = fs.readFileSync(path.join(ROOT, 'skills/debate-review/assets/prompts', name), 'utf8');
-    assert.match(prompt, /PowerShell-native/);
-    assert.match(prompt, /Do not invoke Unix-only commands/);
-  }
+  const read = name => fs.readFileSync(path.join(ROOT, 'skills/debate-review/assets/prompts', name), 'utf8');
+  // A reviewer with a shell gets access-shell.md in place of {{ACCESS}}.
+  for (const name of ['review-main.md', 'review-debate.md', 'review-rebuttal.md']) assert.match(read(name), /^\{\{ACCESS\}\}$/m, name);
+  assert.match(read('access-shell.md'), /PowerShell-native/);
+  assert.match(read('access-shell.md'), /Do not invoke Unix-only commands/);
 });
 
 test('review-pr: usage errors exit 2', () => {

@@ -102,13 +102,38 @@ function opencodeSupportsIsolated() {
   return probe.status === 0 && Number(/\d+/.exec(probe.stdout)?.[0]) >= 2;
 }
 
+// ---------- shell access ----------
+
+// These relays give a read-only run no shell: claude-delegate offers Read, Glob and Grep only, and
+// headless agy refuses every command and then ends with an empty answer.
+const NO_SHELL = new Set(['agy', 'claude']);
+
+/** True when a read-only run of this implementer can still run commands such as `git diff`. */
+export function hasShell({ implementer }) {
+  return !NO_SHELL.has(implementer);
+}
+
 // ---------- dispatch ----------
 
 /**
  * Run one implementer on a brief, read-only, inside `cwd`. Artifacts land in `<outDir>/<role>/`.
  * Returns { text, seconds } where text is the implementer's final message.
  */
-export function dispatch({ role, who, brief, cwd, outDir, timeout }) {
+export function dispatch(job) {
+  const first = runRelay(job);
+  if (!first.refused) return first;
+  // Headless agy ends the whole run at the first refused tool. One more attempt, told which one it was.
+  log(`${job.role}: the read-only run was refused ${first.refused} and gave no answer; one second attempt`);
+  const note = '\n\n## This is the second attempt\n'
+    + `The first attempt ended without an answer because it called a tool this run refuses (${first.refused}). Do not call it.\n`;
+  const second = runRelay({ ...job, brief: job.brief + note });
+  if (second.refused) {
+    throw new Error(`${job.role}: no answer; the read-only run was denied ${second.refused} (see ${path.join(job.outDir, job.role)})`);
+  }
+  return { ...second, seconds: first.seconds + second.seconds };
+}
+
+function runRelay({ role, who, brief, cwd, outDir, timeout }) {
   const relay = findScript(`${who.implementer}-delegate`, 'relay.mjs');
   if (!supportsReadOnly(relay)) {
     throw new Error(`${who.implementer}-delegate has no --read-only mode; choose another ${role} implementer`);
@@ -146,6 +171,9 @@ export function dispatch({ role, who, brief, cwd, outDir, timeout }) {
   if (result.readOnlyViolation === true) {
     throw new Error(`${role}: relay reported a read-only violation (see ${dir})`);
   }
+
+  const denied = (result.deniedActions || []).map(a => a.display_name || a.action).join(', ');
+  if (!result.finalMessage && denied) return { text: '', seconds, refused: denied };
 
   log(`${role}: done in ${seconds}s`);
   return { text: result.finalMessage || '', seconds };

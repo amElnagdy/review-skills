@@ -51,6 +51,11 @@ node "<skill-dir>/scripts/review-pr.mjs" <pr-url | number> [--dry-run | --status
 - Reviewer relays are capability-probed for an isolated mode. Codex reviewers use
   `--ignore-user-config` so unrelated user/project MCP authentication cannot abort the review;
   OpenCode reviewers use `--pure`. Older relays still run read-only with a warning.
+- The script writes the diff, the commit list and the list of files into the disposable checkout, and
+  the briefs point at them. A long spec, findings list or debate goes there too, because `agy` takes its
+  brief on the command line and Windows caps that. A `claude` or `agy` reviewer has no shell in
+  `--read-only`, so its brief forbids commands; a run that a refused tool ended gets one second attempt.
+  Other reviewers keep `git diff` as well.
 - `--spec <path|->` feeds the Spec axis when the spec is not a linked forge issue. The script only
   discovers specs from `#N` issue references in the PR title, body, and commits, and under `--local`
   it discovers none at all, so a repo whose requirements live in Jira, Confluence, or a plan doc gets
