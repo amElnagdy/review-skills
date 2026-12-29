@@ -5,11 +5,13 @@ matching `debate-review.final.v1` and nothing after it.
 
 ## Input
 - Repository checked out at the PR head. Base: `{{BASE}}`. Head: `{{HEAD}}`.
+{{DIFF_SOURCE}}
 - Position A, the original findings (`F*`):
 {{FINDINGS_JSON}}
 - Position B, verdicts on each `F*` plus any additional findings (`D*`):
 {{DEBATE_JSON}}
 
+{{ACCESS}}
 ## Rules
 - Re-read the code for every `refute` and `downgrade` before deciding.
   - `withdrawn` requires a positive reason of your own. Name the line, guard, type, invariant, or spec
