@@ -39,7 +39,7 @@ export function diffLineMap(diffText) {
     if (!inHunk()) {
       if (raw.startsWith('--- ')) continue;
       if (raw.startsWith('+++ ')) {
-        const name = raw.slice(4).replace(/^b\//, '');
+        const name = raw.slice(4).replace(/\t$/, '').replace(/^b\//, '');   // git ends a name that has a space with a tab
         file = name === '/dev/null' ? null : name;
         if (file) map.set(file, new Map());
         continue;
