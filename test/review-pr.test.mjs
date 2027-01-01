@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseTarget, parseOrigin, cloneUrl, gitAuth, fetchPR, alreadyReviewed, fetchSpec, postReview } from '../skills/debate-review/scripts/lib/forge.mjs';
-import { diffLineMap, anchor } from '../skills/debate-review/scripts/lib/diff.mjs';
+import { diffLineMap, anchor, hasLines } from '../skills/debate-review/scripts/lib/diff.mjs';
 import { extractJson, expectSchema, dispatch, reviewIsolationArgs, reviewerLabel, sameReviewer, sameReviewerWarning } from '../skills/debate-review/scripts/lib/dispatch.mjs';
 import { makeWorktree } from '../skills/debate-review/scripts/review-pr.mjs';
 
@@ -206,6 +206,14 @@ test('diffLineMap + anchor: context and added lines are commentable, removed are
   assert.deepEqual(anchor(map, { file: 'x.py', line_start: 11, line_end: 12 }), { path: 'x.py', line: 12, start_line: 11, snapped: false });
   assert.deepEqual(anchor(map, { file: 'x.py', line_start: 40, line_end: 40 }), { path: 'x.py', line: 14, start_line: undefined, old_line: 13, snapped: true });
   assert.equal(anchor(map, { file: 'other.py', line_start: 1, line_end: 1 }), null);
+});
+
+// Regression (#20): a finding with no usable lines was snapped to the file's first diff line.
+test('anchor: a finding without valid line numbers is not anchored', () => {
+  const map = diffLineMap(['diff --git a/x.py b/x.py', '--- a/x.py', '+++ b/x.py', '@@ -1,1 +1,2 @@', ' a', '+b'].join('\n'));
+  for (const lines of [{}, { line_start: 0, line_end: 0 }, { line_start: null, line_end: null }, { line_start: 2 }, { line_start: 2, line_end: 1 }]) {
+    assert.equal(anchor(map, { file: 'x.py', ...lines }), null, JSON.stringify(lines));
+  }
 });
 
 test('diffLineMap: +++ inside a hunk is an added line, not a file header', () => {
@@ -520,7 +528,47 @@ test('validate: contract checks fail closed and fill missing verdicts', async ()
   assert.throws(() => validateFinal({ schema: 'debate-review.final.v1', findings: [ok[0], ok[1], f('D1', { status: 'contested' })] }, findings, debate), /cannot be contested/);
 });
 
-// Regression (#18): the final-pass example used line_start/line_end 0, which validateFinal rejects.
+// Regression (#20): one finding with bad line numbers threw, and the run posted none of the valid findings.
+test('validate: bad line numbers clear the lines but keep the finding', async () => {
+  const { validateFindings, validateDebate } = await import('../skills/debate-review/scripts/lib/validate.mjs');
+  const f = (id, extra = {}) => ({ id, file: 'a.py', line_start: 3, line_end: 4, severity: 'blocking', claim: 'x', ...extra });
+  const bad = [{ line_start: 0, line_end: 0 }, { line_start: null, line_end: null }, { line_start: undefined, line_end: undefined },
+    { line_start: 5, line_end: 2 }, { line_start: '3', line_end: '4' }, { line_start: 3, line_end: undefined }];
+  for (const lines of bad) {
+    const doc = validateFindings({ schema: 'debate-review.findings.v1', verdict: 'needs-attention', findings: [f('F1', lines), f('F2')] });
+    const [cleared, kept] = doc.findings;
+    assert.equal('line_start' in cleared || 'line_end' in cleared, false, JSON.stringify(lines));
+    assert.equal(cleared.claim, 'x');
+    assert.deepEqual([kept.line_start, kept.line_end], [3, 4]);
+  }
+  // Only the lines are forgiven; the fields that identify a finding still fail closed.
+  assert.throws(() => validateFindings({ schema: 'debate-review.findings.v1', verdict: 'approve', findings: [f('F1', { file: '', line_start: 0 })] }), /no file/);
+
+  // The same holds for findings the debate reviewer adds.
+  const findings = validateFindings({ schema: 'debate-review.findings.v1', verdict: 'needs-attention', findings: [f('F1')] });
+  const debate = validateDebate({ schema: 'debate-review.debate.v1', verdicts: [], new_findings: [f('D1', { line_start: 0, line_end: 0 })] }, findings);
+  assert.equal('line_start' in debate.new_findings[0], false);
+});
+
+// Regression (#20): the final pass could give a finding whose lines were dropped a place to land, or move any finding.
+test('validate: the final pass keeps the file and lines of the finding it decides', async () => {
+  const { validateFindings, validateDebate, validateFinal } = await import('../skills/debate-review/scripts/lib/validate.mjs');
+  const f = (id, extra = {}) => ({ id, file: 'a.py', line_start: 3, line_end: 4, severity: 'blocking', claim: 'x', ...extra });
+  const findings = validateFindings({ schema: 'debate-review.findings.v1', verdict: 'needs-attention',
+    findings: [f('F1'), f('F2', { line_start: 0, line_end: 0 }), f('F3')] });
+  const debate = validateDebate({ schema: 'debate-review.debate.v1', verdicts: [], new_findings: [f('D1', { file: 'b.py' })] }, findings);
+  const final = validateFinal({ schema: 'debate-review.final.v1', findings: [
+    f('F1', { status: 'agreed', line_start: 9, line_end: 9 }), // moved to other lines
+    f('F2', { status: 'agreed', line_start: 1, line_end: 1 }), // its dropped lines filled in
+    f('F3', { status: 'agreed', line_start: 0, line_end: 0 }), // given bad lines
+    f('D1', { status: 'agreed', file: 'c.py' }),               // moved to another file
+  ] }, findings, debate);
+  const location = ({ file, line_start, line_end }) => [file, line_start, line_end];
+  assert.deepEqual(final.findings.map(location),
+    [['a.py', 3, 4], ['a.py', undefined, undefined], ['a.py', 3, 4], ['b.py', 3, 4]]);
+});
+
+// Regression (#18): the final-pass example used line_start/line_end 0, which validateFinal rejected.
 test('schema.md examples pass the validators that check reviewer replies', async () => {
   const { validateFindings, validateDebate, validateFinal } = await import('../skills/debate-review/scripts/lib/validate.mjs');
   // The script pastes these sections into the briefs verbatim, so a reviewer may copy an example as is.
@@ -531,6 +579,10 @@ test('schema.md examples pass the validators that check reviewer replies', async
     : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, pickFirst(v)]))
     : value;
   const [findings, debate, final] = [1, 2, 3].map(n => pickFirst(extractJson(sections[n])));
+  // Validation drops bad lines instead of throwing (#20), so check the examples' own lines first.
+  for (const f of [...findings.findings, ...debate.new_findings, ...final.findings]) {
+    assert.ok(hasLines(f), `${f.id} example has bad lines`);
+  }
   validateFindings(findings);
   validateDebate(debate, findings);
   validateFinal(final, findings, { new_findings: [] }); // the final example carries F1 only
@@ -626,6 +678,18 @@ test('render: levels, alerts, marker first, body counts', async () => {
   });
   assert.ok(modeled.includes('main `opencode/big-pickle`, second `opencode/deepseek-v4.1-flash-free`'));
   assert.ok(modeled.startsWith('<!-- debate-review head=abcdef1234 main=opencode debate=opencode '));
+});
+
+// Regression (#20): a finding without lines must not render as `file:undefined`.
+test('render: an unanchored finding shows its line when it has one, else the file alone', async () => {
+  const { renderBody } = await import('../skills/debate-review/scripts/lib/render.mjs');
+  const who = { main: { implementer: 'claude' }, debate: { implementer: 'codex' } };
+  const lined = { id: 'F1', file: 'a.py', line_start: 7, line_end: 7, status: 'agreed', severity: 'blocking', axis: 'correctness', claim: 'lined' };
+  const lineless = { id: 'F2', file: 'b.py', status: 'agreed', severity: 'non-blocking', claim: 'lineless' };
+  const body = renderBody({ who, finalDoc: { head: 'abcdef1234', summary: 'S.' }, posted: [lined, lineless], unanchored: [lined, lineless] });
+  assert.ok(body.includes('- **P1, agreed.** `a.py:7` lined'));
+  assert.ok(body.includes('- **P2, agreed.** `b.py` lineless'));
+  assert.ok(!body.includes('undefined'));
 });
 
 test('review-pr --check: reports each reviewer and fails when one cannot start', () => {

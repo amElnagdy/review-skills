@@ -69,7 +69,8 @@ export function renderBody({ who, finalDoc, posted, unanchored, guide }) {
   if (unanchored.length > 0) {
     body += `\nFindings outside the diff (could not be anchored inline):\n`;
     for (const f of unanchored) {
-      body += `\n- **${levelOf(f)}, ${f.status}.** \`${f.file}:${f.line_start}\` ${f.claim}`;
+      const where = f.line_start ? `${f.file}:${f.line_start}` : f.file;
+      body += `\n- **${levelOf(f)}, ${f.status}.** \`${where}\` ${f.claim}`;
     }
     body += '\n';
   }

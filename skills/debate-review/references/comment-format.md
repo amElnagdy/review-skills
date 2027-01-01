@@ -2,7 +2,9 @@
 
 One review run per head sha. GitHub uses a `COMMENT` review; GitLab and Azure DevOps use comment
 threads plus a summary. None can approve or request changes on the author's behalf. Inline comments
-anchor to `line_start` through `line_end` on the new side of the diff.
+anchor to `line_start` through `line_end` on the new side of the diff. A finding whose file is not in
+the diff, or whose lines are missing or invalid, is not posted inline: the review body lists it under
+"Findings outside the diff", by file and line, or by file alone when it has no valid lines.
 
 ## Levels
 

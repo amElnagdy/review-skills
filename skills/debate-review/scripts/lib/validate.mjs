@@ -1,5 +1,7 @@
 // Contract checks for the three documents. The pipeline fails closed on any violation: a malformed
-// document is never posted as if it were a review.
+// document is never posted as if it were a review. Two slips are repaired instead, because neither
+// makes the review wrong: bad line numbers are dropped, and the final pass keeps each finding's location.
+import { hasLines } from './diff.mjs';
 
 const SEVERITIES = new Set(['blocking', 'non-blocking']);
 const AXES = new Set(['correctness', 'security', 'spec', 'standards', 'tests', 'docs']);
@@ -10,10 +12,6 @@ function problem(role, message) {
   return new Error(`${role}: ${message}`);
 }
 
-function isInt(n) {
-  return Number.isInteger(n);
-}
-
 /** One finding object, shared by findings.v1 (F*), debate.v1 new_findings (D*), and final.v1. */
 function checkFinding(role, f, index, { idPrefix, needStatus }) {
   const where = `finding[${index}]${f && f.id ? ` (${f.id})` : ''}`;
@@ -22,8 +20,11 @@ function checkFinding(role, f, index, { idPrefix, needStatus }) {
     throw problem(role, `${where} id must look like ${idPrefix}<n>`);
   }
   if (typeof f.file !== 'string' || f.file.length === 0) throw problem(role, `${where} has no file`);
-  if (!isInt(f.line_start) || !isInt(f.line_end) || f.line_start < 1 || f.line_end < f.line_start) {
-    throw problem(role, `${where} has bad line_start/line_end`);
+  // Bad lines do not make the document malformed, only the location vague. Drop them: the finding
+  // is then listed by file in the review body and never posted inline, where it could land on the wrong line.
+  if (!hasLines(f)) {
+    delete f.line_start;
+    delete f.line_end;
   }
   if (!SEVERITIES.has(f.severity)) throw problem(role, `${where} severity must be blocking|non-blocking`);
   if (typeof f.claim !== 'string' || f.claim.length === 0) throw problem(role, `${where} has no claim`);
@@ -98,6 +99,14 @@ export function validateFinal(doc, findings, debate, role = 'final') {
   const returned = new Set(doc.findings.map(f => f.id));
   for (const id of expected) if (!returned.has(id)) throw problem(role, `finding ${id} was dropped silently`);
   for (const id of returned) if (!expected.has(id)) throw problem(role, `finding ${id} appeared from nowhere`);
+
+  // Where a finding points belongs to the pass that raised it (schema.md: carry it over unchanged). The
+  // final call decides status, not location, so it cannot place a finding whose lines were dropped.
+  const raised = new Map([...findings.findings, ...debate.new_findings].map(f => [f.id, f]));
+  for (const f of doc.findings) {
+    const { file, line_start, line_end } = raised.get(f.id);
+    Object.assign(f, { file, line_start, line_end });
+  }
 
   for (const f of doc.findings) {
     if (f.id.startsWith('D') && f.status === 'contested') {
