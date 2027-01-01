@@ -77,18 +77,25 @@ export function diffLineMap(diffText) {
   return map;
 }
 
+/** A finding names a usable new-side range: positive whole numbers, the end not before the start. */
+export function hasLines(finding) {
+  const { line_start: start, line_end: end } = finding;
+  return Number.isInteger(start) && Number.isInteger(end) && start >= 1 && end >= start;
+}
+
 /**
  * Pick a commentable anchor for a finding: { path, line, start_line?, old_line?, snapped }.
  * `old_line` is set only for context lines (GitLab requires it there; omit it on added lines).
- * Returns null when the file is not in the diff at all.
+ * Returns null when the file is not in the diff at all, or the finding names no usable lines:
+ * snapping those to the nearest diff line would put the comment on an unrelated line.
  */
 export function anchor(map, finding) {
   const lines = map.get(finding.file);
-  if (!lines || lines.size === 0) return null;
+  if (!lines || lines.size === 0 || !hasLines(finding)) return null;
 
   const numbers = [...lines.keys()];
   const nearest = (n) => numbers.reduce((best, x) => (Math.abs(x - n) < Math.abs(best - n) ? x : best));
-  const wantedEnd = finding.line_end || finding.line_start;
+  const wantedEnd = finding.line_end;
   const end = lines.has(wantedEnd) ? wantedEnd : nearest(wantedEnd);
 
   let start = lines.has(finding.line_start) ? finding.line_start : undefined;
